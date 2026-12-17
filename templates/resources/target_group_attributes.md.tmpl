@@ -11,6 +11,8 @@ description: |-
 
 Only tracks attributes specified in configuration — AWS default attributes are not managed. Removing a key from `attributes` (or destroying this resource) stops tracking it in Terraform state without resetting the attribute on the Target Group.
 
+For NLB Target Groups, `load_balancing.cross_zone.enabled` accepts `"true"`, `"false"`, or `"use_load_balancer_configuration"` (inherits the NLB's `load_balancing.cross_zone.enabled` setting managed via `ebhelper_lb_attributes`).
+
 {{ if .HasExample -}}
 ## Example Usage
 

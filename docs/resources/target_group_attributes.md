@@ -11,6 +11,8 @@ Configures attributes on an ELBv2 Target Group managed by Elastic Beanstalk.
 
 Only tracks attributes specified in configuration — AWS default attributes are not managed. Removing a key from `attributes` (or destroying this resource) stops tracking it in Terraform state without resetting the attribute on the Target Group.
 
+For NLB Target Groups, `load_balancing.cross_zone.enabled` accepts `"true"`, `"false"`, or `"use_load_balancer_configuration"` (inherits the NLB's `load_balancing.cross_zone.enabled` setting managed via `ebhelper_lb_attributes`).
+
 ## Example Usage
 
 ```terraform
@@ -31,6 +33,7 @@ resource "ebhelper_target_group_attributes" "nlb_tg" {
   attributes = {
     "deregistration_delay.timeout_seconds"                = "45"
     "deregistration_delay.connection_termination.enabled" = "true"
+    "load_balancing.cross_zone.enabled"                   = "true" # "true", "false", or "use_load_balancer_configuration"
   }
 }
 ```

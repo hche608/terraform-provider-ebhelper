@@ -15,5 +15,6 @@ resource "ebhelper_target_group_attributes" "nlb_tg" {
   attributes = {
     "deregistration_delay.timeout_seconds"                = "45"
     "deregistration_delay.connection_termination.enabled" = "true"
+    "load_balancing.cross_zone.enabled"                   = "true" # "true", "false", or "use_load_balancer_configuration"
   }
 }

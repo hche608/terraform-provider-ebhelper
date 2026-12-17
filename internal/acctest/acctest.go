@@ -120,6 +120,7 @@ type EBTarget struct {
 	EnvName           string
 	ASGName           string
 	ALBARN            string
+	LBARN             string
 	LBType            string
 	ExternalProviders map[string]resource.ExternalProvider
 	ConfigHeader      string
@@ -148,7 +149,7 @@ func ResolveEBTarget(t *testing.T) EBTarget {
 		}
 		asgName := aws.ToString(resOut.EnvironmentResources.AutoScalingGroups[0].Name)
 
-		var albARN, lbType string
+		var albARN, lbARN, lbType string
 		if len(resOut.EnvironmentResources.LoadBalancers) > 0 {
 			lbName := aws.ToString(resOut.EnvironmentResources.LoadBalancers[0].Name)
 			if lbName != "" {
@@ -156,9 +157,10 @@ func ResolveEBTarget(t *testing.T) EBTarget {
 					LoadBalancerArns: []string{lbName},
 				})
 				if err == nil && len(lbOut.LoadBalancers) > 0 {
+					lbARN = aws.ToString(lbOut.LoadBalancers[0].LoadBalancerArn)
 					lbType = string(lbOut.LoadBalancers[0].Type)
 					if lbOut.LoadBalancers[0].Type == elbtypes.LoadBalancerTypeEnumApplication {
-						albARN = aws.ToString(lbOut.LoadBalancers[0].LoadBalancerArn)
+						albARN = lbARN
 					}
 				}
 			}
@@ -170,6 +172,7 @@ func ResolveEBTarget(t *testing.T) EBTarget {
 			EnvName:     env,
 			ASGName:     asgName,
 			ALBARN:      albARN,
+			LBARN:       lbARN,
 			LBType:      lbType,
 			ASGNameExpr: fmt.Sprintf("%q", asgName),
 			ALBARNExpr:  fmt.Sprintf("%q", albARN),

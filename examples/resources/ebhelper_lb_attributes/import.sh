@@ -1,0 +1,1 @@
+terraform import ebhelper_lb_attributes.nlb arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:loadbalancer/net/my-nlb/1234567890abcdef

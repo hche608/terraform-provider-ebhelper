@@ -17,7 +17,7 @@ Use `ebhelper` when you need to:
 
 - Reference the ASG, target groups, load balancers, or listeners created by EB in other Terraform resources (like `aws_autoscaling_schedule`)
 - Set ASG health check type, instance maintenance policy, termination policies, cooldown, max instance lifetime, warmup, metrics collection, suspended processes, warm pool, scale-in protection, AZ distribution, or capacity reservation specification on EB-managed ASGs
-- Modify ALB, Target Group, or Listener attributes (such as ALPN policy or mTLS) on EB-created load balancers without clobbering EB-managed settings
+- Modify Load Balancer (ALB/NLB/GWLB), Target Group, or Listener attributes (such as cross-zone load balancing, ALPN policy, or mTLS) on EB-created load balancers without clobbering EB-managed settings
 
 For settings that EB exposes through option settings or that have native standalone resources (`aws_autoscaling_schedule`, `aws_autoscaling_policy`, etc.), use those directly.
 
