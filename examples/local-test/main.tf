@@ -2,11 +2,11 @@ terraform {
   required_providers {
     ebhelper = {
       source  = "registry.terraform.io/hche608/ebhelper"
-      version = "0.1.0"
+      version = "0.2.0"
     }
     aws = {
       source  = "hashicorp/aws"
-      version = "~> 5.0"
+      version = "~> 6.0"
     }
   }
 }

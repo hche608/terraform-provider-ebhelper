@@ -46,7 +46,7 @@ func TestAccListenerAttributes_albMutualAuth(t *testing.T) {
 	tempBucketName := strings.ToLower(acctest.EphemeralPrefix + "mtls-" + suffix)
 
 	extProviders := map[string]resource.ExternalProvider{
-		"aws": {Source: "hashicorp/aws", VersionConstraint: "~> 5.0"},
+		"aws": {Source: "hashicorp/aws", VersionConstraint: "~> 6.0"},
 		"tls": {Source: "hashicorp/tls", VersionConstraint: "~> 4.0"},
 	}
 	header := tempALBListenerConfig(tempLBName, tempTGName, tempSGName, tempTSName, tempBucketName, vpcID, subnetIDs)
@@ -60,9 +60,16 @@ func TestAccListenerAttributes_albMutualAuth(t *testing.T) {
 		return acctest.CaptureListenerWithEB(ctx, clients, lARN, target.AppName, target.EnvName)
 	}
 
-	verifyConfig := header + `
+	headerWithListener := header + `
+data "aws_lb_listener" "temp_https" {
+  load_balancer_arn = aws_lb.temp.arn
+  port              = 443
+}
+`
+
+	verifyConfig := headerWithListener + `
 resource "ebhelper_listener_attributes" "test" {
-  listener_arn = aws_lb_listener.temp_https.arn
+  listener_arn = data.aws_lb_listener.temp_https.arn
   mutual_authentication = {
     mode                             = "verify"
     trust_store_arn                  = aws_lb_trust_store.temp.arn
@@ -71,9 +78,9 @@ resource "ebhelper_listener_attributes" "test" {
   }
 }
 `
-	passthroughConfig := header + `
+	passthroughConfig := headerWithListener + `
 resource "ebhelper_listener_attributes" "test" {
-  listener_arn = aws_lb_listener.temp_https.arn
+  listener_arn = data.aws_lb_listener.temp_https.arn
   mutual_authentication = {
     mode = "passthrough"
   }
@@ -91,7 +98,7 @@ resource "ebhelper_listener_attributes" "test" {
 			{
 				Config: header,
 				ConfigStateChecks: []statecheck.StateCheck{
-					captureListenerIntoCheck(clients, tempLBName, tempTSName, target, &resolvedListenerARN, &resolvedTrustStoreARN, before),
+					createAndCaptureHTTPSListenerCheck(clients, tempLBName, tempTGName, tempTSName, target, &resolvedListenerARN, &resolvedTrustStoreARN, before),
 				},
 			},
 			{
@@ -149,7 +156,7 @@ resource "ebhelper_listener_attributes" "test" {
 			},
 			{
 				// Destroy only ebhelper_listener_attributes while listener still exists to verify reset to mode="off".
-				Config: header,
+				Config: headerWithListener,
 				ConfigStateChecks: []statecheck.StateCheck{
 					acctest.StateCheckMatch(t, before, captureListener, nil),
 				},
@@ -178,7 +185,7 @@ func TestAccListenerAttributes_nlbALPN(t *testing.T) {
 	tempTGName := acctest.EphemeralPrefix + "tg-" + suffix
 
 	extProviders := map[string]resource.ExternalProvider{
-		"aws": {Source: "hashicorp/aws", VersionConstraint: "~> 5.0"},
+		"aws": {Source: "hashicorp/aws", VersionConstraint: "~> 6.0"},
 		"tls": {Source: "hashicorp/tls", VersionConstraint: "~> 4.0"},
 	}
 	header := tempNLBListenerConfig(tempLBName, tempTGName, vpcID, subnetIDs)
@@ -343,6 +350,10 @@ resource "aws_lb" "temp" {
   load_balancer_type = "application"
   security_groups    = [aws_security_group.temp.id]
   subnets            = [%[5]s]
+  # Ensure Terraform destroys the ALB (and its SDK-created listener) before the ACM certificate.
+  tags = {
+    cert = aws_acm_certificate.temp.arn
+  }
 }
 
 resource "aws_lb_target_group" "temp" {
@@ -350,23 +361,6 @@ resource "aws_lb_target_group" "temp" {
   port     = 80
   protocol = "HTTP"
   vpc_id   = %[3]q
-}
-
-resource "aws_lb_listener" "temp_https" {
-  load_balancer_arn = aws_lb.temp.arn
-  port              = 443
-  protocol          = "HTTPS"
-  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
-  certificate_arn   = aws_acm_certificate.temp.arn
-
-  default_action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.temp.arn
-  }
-
-  lifecycle {
-    ignore_changes = [mutual_authentication]
-  }
 }
 `, acctest.Region(), sgName, vpcID, lbName, strings.Join(quotedSubnets, ", "), tsName, bucketName, tgName)
 }
@@ -464,7 +458,9 @@ func resolveListenerARN(t *testing.T, clients *awsclient.Clients, knownARN, temp
 type captureListenerInto struct {
 	clients       *awsclient.Clients
 	tempLBName    string
+	tempTGName    string
 	tempTSName    string
+	createHTTPS   bool
 	target        acctest.EBTarget
 	resolvedLARN  *string
 	resolvedTSARN *string
@@ -483,7 +479,21 @@ func captureListenerIntoCheck(clients *awsclient.Clients, tempLBName, tempTSName
 	}
 }
 
-func (c captureListenerInto) CheckState(ctx context.Context, _ statecheck.CheckStateRequest, resp *statecheck.CheckStateResponse) {
+func createAndCaptureHTTPSListenerCheck(clients *awsclient.Clients, tempLBName, tempTGName, tempTSName string, target acctest.EBTarget, resolvedLARN, resolvedTSARN *string, out acctest.Snapshot) statecheck.StateCheck {
+	return captureListenerInto{
+		clients:       clients,
+		tempLBName:    tempLBName,
+		tempTGName:    tempTGName,
+		tempTSName:    tempTSName,
+		createHTTPS:   true,
+		target:        target,
+		resolvedLARN:  resolvedLARN,
+		resolvedTSARN: resolvedTSARN,
+		out:           out,
+	}
+}
+
+func (c captureListenerInto) CheckState(ctx context.Context, req statecheck.CheckStateRequest, resp *statecheck.CheckStateResponse) {
 	lbOut, err := c.clients.ELBv2.DescribeLoadBalancers(ctx, &elasticloadbalancingv2.DescribeLoadBalancersInput{
 		Names: []string{c.tempLBName},
 	})
@@ -491,14 +501,57 @@ func (c captureListenerInto) CheckState(ctx context.Context, _ statecheck.CheckS
 		resp.Error = fmt.Errorf("failed to resolve temp LB %q: %w", c.tempLBName, err)
 		return
 	}
-	lOut, err := c.clients.ELBv2.DescribeListeners(ctx, &elasticloadbalancingv2.DescribeListenersInput{
-		LoadBalancerArn: lbOut.LoadBalancers[0].LoadBalancerArn,
-	})
-	if err != nil || len(lOut.Listeners) == 0 {
-		resp.Error = fmt.Errorf("failed to resolve listener for temp LB %q: %w", c.tempLBName, err)
-		return
+
+	var listenerARN string
+	if c.createHTTPS {
+		elbClient, ok := c.clients.ELBv2.(*elasticloadbalancingv2.Client)
+		if !ok {
+			resp.Error = fmt.Errorf("expected *elasticloadbalancingv2.Client")
+			return
+		}
+		tgOut, err := c.clients.ELBv2.DescribeTargetGroups(ctx, &elasticloadbalancingv2.DescribeTargetGroupsInput{
+			Names: []string{c.tempTGName},
+		})
+		if err != nil || len(tgOut.TargetGroups) == 0 {
+			resp.Error = fmt.Errorf("failed to resolve temp TG %q: %w", c.tempTGName, err)
+			return
+		}
+		certRes, err := acctest.StateResourceAtAddress(req.State, "aws_acm_certificate.temp")
+		if err != nil {
+			resp.Error = fmt.Errorf("failed to read aws_acm_certificate.temp from state: %w", err)
+			return
+		}
+		certARN, _ := certRes.AttributeValues["arn"].(string)
+		if certARN == "" {
+			resp.Error = fmt.Errorf("aws_acm_certificate.temp missing arn in state")
+			return
+		}
+		created, err := elbClient.CreateListener(ctx, &elasticloadbalancingv2.CreateListenerInput{
+			LoadBalancerArn: lbOut.LoadBalancers[0].LoadBalancerArn,
+			Port:            aws.Int32(443),
+			Protocol:        elbtypes.ProtocolEnumHttps,
+			SslPolicy:       aws.String("ELBSecurityPolicy-TLS13-1-2-2021-06"),
+			Certificates:    []elbtypes.Certificate{{CertificateArn: aws.String(certARN)}},
+			DefaultActions: []elbtypes.Action{{
+				Type:           elbtypes.ActionTypeEnumForward,
+				TargetGroupArn: tgOut.TargetGroups[0].TargetGroupArn,
+			}},
+		})
+		if err != nil || len(created.Listeners) == 0 {
+			resp.Error = fmt.Errorf("failed to create temp HTTPS listener on %q: %w", c.tempLBName, err)
+			return
+		}
+		listenerARN = aws.ToString(created.Listeners[0].ListenerArn)
+	} else {
+		lOut, err := c.clients.ELBv2.DescribeListeners(ctx, &elasticloadbalancingv2.DescribeListenersInput{
+			LoadBalancerArn: lbOut.LoadBalancers[0].LoadBalancerArn,
+		})
+		if err != nil || len(lOut.Listeners) == 0 {
+			resp.Error = fmt.Errorf("failed to resolve listener for temp LB %q: %w", c.tempLBName, err)
+			return
+		}
+		listenerARN = aws.ToString(lOut.Listeners[0].ListenerArn)
 	}
-	listenerARN := aws.ToString(lOut.Listeners[0].ListenerArn)
 	*c.resolvedLARN = listenerARN
 
 	if c.tempTSName != "" && c.resolvedTSARN != nil {

@@ -177,7 +177,7 @@ func TestAccTargetGroupAttributes_ephemeralALB(t *testing.T) {
 	extProviders := map[string]resource.ExternalProvider{
 		"aws": {
 			Source:            "hashicorp/aws",
-			VersionConstraint: "~> 5.0",
+			VersionConstraint: "~> 6.0",
 		},
 	}
 	header := tempALBTGConfig(tempALBName, tempTGName, tempSGName, vpcID, subnetIDs)

@@ -52,7 +52,7 @@ func TestAccALBAttributes_basic(t *testing.T) {
 		target.ExternalProviders = map[string]resource.ExternalProvider{
 			"aws": {
 				Source:            "hashicorp/aws",
-				VersionConstraint: "~> 5.0",
+				VersionConstraint: "~> 6.0",
 			},
 		}
 		target.ConfigHeader = tempALBConfig(tempALBName, tempSGName, vpcID, subnetIDs)

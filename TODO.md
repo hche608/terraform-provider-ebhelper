@@ -30,7 +30,7 @@ Verified remaining gaps and milestones for `terraform-provider-ebhelper` as of `
   - `ephemeralEBConfig` currently configures `IamInstanceProfile` and `LoadBalancerType = "application"`, but does not set `aws:ec2:vpc` (`VPCId`, `Subnets`, `ELBSubnets`) via `ResolveVPCAndSubnets` or an EB `ServiceRole`. Ephemeral EB environment creation can fail in AWS accounts without a default VPC or with stricter EB service-role/launch-template requirements.
 - [ ] **`cmd/debug/main.go` and manual test examples**:
   - `cmd/debug/main.go` hardcodes `"ap-southeast-2"`, `"my-app"`, and `"my-app-env"` instead of reading CLI flags or environment variables.
-  - `examples/local-test/main.tf` and `examples/shared-alb-test/main.tf` pin `version = "0.1.0"` and `region = "ap-southeast-2"`.
+  - `examples/local-test/main.tf` and `examples/shared-alb-test/main.tf` pin `version = "0.2.0"` and `region = "ap-southeast-2"`.
 - [ ] **CI & static analysis coverage** (`.github/workflows/test.yml`):
   - `TF_ACC=1` acceptance tests (`*_acc_test.go`) are not executed in GitHub Actions (require live AWS credentials).
   - CI runs `go vet`, `gofmt`, `go test`, `go build`, and `tfplugindocs` validate/drift checks, but does not run `golangci-lint`.

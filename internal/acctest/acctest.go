@@ -188,7 +188,7 @@ func ResolveEBTarget(t *testing.T) EBTarget {
 		ExternalProviders: map[string]resource.ExternalProvider{
 			"aws": {
 				Source:            "hashicorp/aws",
-				VersionConstraint: "~> 5.0",
+				VersionConstraint: "~> 6.0",
 			},
 		},
 		ConfigHeader: ephemeralEBConfig(name),
