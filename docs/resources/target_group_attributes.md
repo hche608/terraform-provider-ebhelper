@@ -1,21 +1,20 @@
 ---
-page_title: "ebhelper_target_group_attributes Resource"
+page_title: "ebhelper_target_group_attributes Resource - ebhelper"
 subcategory: ""
 description: |-
-  Manages Target Group attributes on an EB-created target group.
+    Configures attributes on an ELBv2 Target Group managed by Elastic Beanstalk.
 ---
 
-# ebhelper_target_group_attributes
+# ebhelper_target_group_attributes (Resource)
 
-Manages Target Group attributes on an EB-created Application Load Balancer or Network Load Balancer Target Group. This allows modifying Target Group settings (such as slow start, load balancing algorithm, or deregistration delay) without taking lifecycle ownership of the EB-managed Target Group.
+Configures attributes on an ELBv2 Target Group managed by Elastic Beanstalk.
 
 Only tracks attributes specified in configuration — AWS default attributes are not managed. Removing a key from `attributes` (or destroying this resource) stops tracking it in Terraform state without resetting the attribute on the Target Group.
 
 ## Example Usage
 
-### Application Load Balancer Target Group
-
 ```terraform
+# Application Load Balancer Target Group
 resource "ebhelper_target_group_attributes" "alb_tg" {
   target_group_arn = ebhelper_environment_info.app.target_group_arns[0]
 
@@ -24,11 +23,8 @@ resource "ebhelper_target_group_attributes" "alb_tg" {
     "deregistration_delay.timeout_seconds" = "120"
   }
 }
-```
 
-### Network Load Balancer Target Group
-
-```terraform
+# Network Load Balancer Target Group
 resource "ebhelper_target_group_attributes" "nlb_tg" {
   target_group_arn = ebhelper_environment_info.app.target_group_arns[0]
 
@@ -44,8 +40,8 @@ resource "ebhelper_target_group_attributes" "nlb_tg" {
 
 ### Required
 
-- `target_group_arn` (String) ARN of the Target Group to configure. Changing this forces a new resource.
 - `attributes` (Map of String) Map of Target Group attribute key-value pairs to set.
+- `target_group_arn` (String) ARN of the Target Group to configure. Changing this forces a new resource.
 
 ### Read-Only
 
@@ -56,5 +52,5 @@ resource "ebhelper_target_group_attributes" "nlb_tg" {
 Import is supported using the Target Group ARN:
 
 ```shell
-terraform import ebhelper_target_group_attributes.app arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:targetgroup/awseb-AWSEB-EXAMPLE1234/1234567890abcdef
+terraform import ebhelper_target_group_attributes.alb_tg arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:targetgroup/awseb-AWSEB-EXAMPLE1234/1234567890abcdef
 ```

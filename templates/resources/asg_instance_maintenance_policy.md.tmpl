@@ -1,0 +1,29 @@
+---
+page_title: "{{ .Name }} {{ .Type }} - {{ .ProviderName }}"
+subcategory: ""
+description: |-
+  {{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{ .Name }} ({{ .Type }})
+
+{{ .Description | trimspace }} On destroy, removes the policy.
+
+- `max_healthy_percentage = 100`: Terminate before launch (no extra capacity)
+- `max_healthy_percentage > 100`: Launch before terminate (extra capacity during replacement)
+
+{{ if .HasExample -}}
+## Example Usage
+
+{{ tffile .ExampleFile }}
+{{- end }}
+
+{{ .SchemaMarkdown | trimspace }}
+
+{{ if .HasImport -}}
+## Import
+
+Import is supported using the Auto Scaling Group name:
+
+{{ codefile "shell" .ImportFile }}
+{{- end }}

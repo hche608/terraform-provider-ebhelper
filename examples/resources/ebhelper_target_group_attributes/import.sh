@@ -1,0 +1,1 @@
+terraform import ebhelper_target_group_attributes.alb_tg arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:targetgroup/awseb-AWSEB-EXAMPLE1234/1234567890abcdef

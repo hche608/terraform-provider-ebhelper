@@ -1,0 +1,1 @@
+terraform import ebhelper_asg_max_instance_lifetime.app awseb-e-xxxxxxxxxx-stack-AWSEBAutoScalingGroup-XXXXXXXXXXXX

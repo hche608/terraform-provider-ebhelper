@@ -11,6 +11,8 @@ import (
 
 var version = "dev"
 
+//go:generate go run github.com/hashicorp/terraform-plugin-docs/cmd/tfplugindocs generate --provider-name ebhelper
+
 func main() {
 	var debug bool
 

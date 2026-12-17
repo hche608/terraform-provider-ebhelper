@@ -70,3 +70,30 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
         run: go build -o terraform-provider-ebhelper
+
+  docs:
+    name: Docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Validate docs
+        run: go run github.com/hashicorp/terraform-plugin-docs/cmd/tfplugindocs validate --provider-name ebhelper
+
+      - name: Check docs drift
+        run: |
+          go generate ./...
+          if [ -n "$(git status --porcelain docs/)" ]; then
+            echo "Documentation is out of date. Run 'go generate ./...' and commit the changes:"
+            git diff docs/
+            exit 1
+          fi

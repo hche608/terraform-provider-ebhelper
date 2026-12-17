@@ -1,0 +1,1 @@
+terraform import ebhelper_asg_health_check.app awseb-e-xxxxxxxxxx-stack-AWSEBAutoScalingGroup-XXXXXXXXXXXX

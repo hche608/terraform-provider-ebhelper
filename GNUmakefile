@@ -20,7 +20,13 @@ test:
 testacc:
 	TF_ACC=1 go test -p 1 ./... -count=1 -v -run TestAcc -timeout 45m
 
+docs:
+	go generate ./...
+
+docs-validate:
+	go run github.com/hashicorp/terraform-plugin-docs/cmd/tfplugindocs validate --provider-name ebhelper
+
 clean:
 	rm -f ${BINARY}
 
-.PHONY: build install test testacc clean
+.PHONY: build install test testacc docs docs-validate clean

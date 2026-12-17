@@ -1,25 +1,23 @@
 ---
 page_title: "ebhelper Provider"
-subcategory: ""
 description: |-
-  The ebhelper provider discovers AWS Elastic Beanstalk environment infrastructure and manages ASG/ALB settings that EB does not expose natively through Terraform.
+    The ebhelper provider discovers AWS Elastic Beanstalk environment infrastructure and manages ASG settings that EB does not expose through Terraform.
 ---
 
 # ebhelper Provider
 
 The `ebhelper` provider bridges the gap between AWS Elastic Beanstalk and Terraform by:
 
-1. **Discovering** EB environment infrastructure (ASG, target groups, load balancers) at apply time — solving the chicken-and-egg problem where data sources fail on first apply
-2. **Patching** ASG and ALB properties that have no native standalone Terraform resource
+1. **Discovering** EB environment infrastructure (ASG, target groups, load balancers, listeners) at apply time — solving the chicken-and-egg problem where data sources fail on first apply
+2. **Patching** ASG, ALB, Target Group, and Listener properties that have no native standalone Terraform resource, without taking full lifecycle ownership away from Elastic Beanstalk
 
 ## When to Use This Provider
 
 Use `ebhelper` when you need to:
-- Reference the ASG name created by EB in other Terraform resources (like `aws_autoscaling_schedule`)
-- Set ASG health check type to ELB (not exposed as an EB option setting in a usable way)
-- Configure instance maintenance policies on EB-managed ASGs
-- Set termination policies, cooldown, max instance lifetime, or warmup on EB-managed ASGs
-- Modify ALB attributes on EB-created load balancers
+
+- Reference the ASG, target groups, load balancers, or listeners created by EB in other Terraform resources (like `aws_autoscaling_schedule`)
+- Set ASG health check type, instance maintenance policy, termination policies, cooldown, max instance lifetime, warmup, metrics collection, suspended processes, warm pool, scale-in protection, AZ distribution, or capacity reservation specification on EB-managed ASGs
+- Modify ALB, Target Group, or Listener attributes (such as ALPN policy or mTLS) on EB-created load balancers without clobbering EB-managed settings
 
 For settings that EB exposes through option settings or that have native standalone resources (`aws_autoscaling_schedule`, `aws_autoscaling_policy`, etc.), use those directly.
 
@@ -54,6 +52,7 @@ resource "aws_autoscaling_schedule" "scale_up" {
 ## Authentication
 
 The provider uses the standard AWS credential chain. Configure credentials via:
+
 - Environment variables (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`)
 - Shared credentials file (`~/.aws/credentials`)
 - IAM instance profile
@@ -65,11 +64,14 @@ For cross-account access, use the `assume_role` block.
 
 ### Optional
 
+- `assume_role` (Block, Optional) Configuration for assuming an IAM role for cross-account access. (see [below for nested schema](#nestedblock--assume_role))
 - `region` (String) AWS region for API calls. Uses the default AWS credential chain if not specified.
-- `assume_role` (Block) Configuration for assuming an IAM role for cross-account access.
 
-### assume_role
+<a id="nestedblock--assume_role"></a>
+### Nested Schema for `assume_role`
 
+Optional:
+
+- `external_id` (String) External ID for the assumed role (used for third-party access).
 - `role_arn` (String) ARN of the IAM role to assume.
-- `session_name` (String) Session name for the assumed role. Defaults to `terraform-ebhelper`.
-- `external_id` (String) External ID for the assumed role.
+- `session_name` (String) Session name for the assumed role. Defaults to 'terraform-ebhelper'.
