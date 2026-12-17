@@ -23,6 +23,7 @@ import (
 	"github.com/hche608/terraform-provider-ebhelper/internal/resources/asg_termination_policy"
 	"github.com/hche608/terraform-provider-ebhelper/internal/resources/asg_warm_pool"
 	"github.com/hche608/terraform-provider-ebhelper/internal/resources/environment_info"
+	"github.com/hche608/terraform-provider-ebhelper/internal/resources/listener_attributes"
 	"github.com/hche608/terraform-provider-ebhelper/internal/resources/target_group_attributes"
 )
 
@@ -67,6 +68,7 @@ func (p *TestProvider) Resources(_ context.Context) []func() resource.Resource {
 		asg_capacity_reservation_specification.NewResource,
 		alb_attributes.NewResource,
 		target_group_attributes.NewResource,
+		listener_attributes.NewResource,
 	}
 }
 

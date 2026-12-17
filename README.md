@@ -17,7 +17,7 @@ When managing Elastic Beanstalk with Terraform, you hit two problems:
 This provider solves both:
 
 - `ebhelper_environment_info` — a managed resource that discovers EB infrastructure **during apply** with polling/retry, then exposes attributes downstream
-- `ebhelper_asg_*` / `ebhelper_alb_attributes` / `ebhelper_target_group_attributes` — **property patchers** that update specific ASG/ALB/Target Group fields without taking ownership of the full EB-managed resource
+- `ebhelper_asg_*` / `ebhelper_alb_attributes` / `ebhelper_target_group_attributes` / `ebhelper_listener_attributes` — **property patchers** that update specific ASG/ALB/Target Group/Listener fields without taking ownership of the full EB-managed resource
 
 For settings that already have native standalone resources (`aws_autoscaling_schedule`, `aws_autoscaling_policy`, etc.), just use the discovered `asg_name` directly — no need for this provider.
 
@@ -304,6 +304,18 @@ Manages selected Target Group attributes on an EB-created ALB or NLB Target Grou
 | `target_group_arn` | string | yes | — | Target Group ARN (ForceNew) |
 | `attributes` | map(string) | yes | — | Map of Target Group attribute key-value pairs |
 
+---
+
+### ebhelper_listener_attributes
+
+Manages ALPN policy and mutual authentication (mTLS) on an EB-created ELBv2 Listener without clobbering certificates or default actions. On destroy, resets managed fields to `None` / `off`.
+
+| Name | Type | Required | Default | Description |
+|------|------|----------|---------|-------------|
+| `listener_arn` | string | yes | — | Listener ARN (ForceNew) |
+| `alpn_policy` | string | no | — | `HTTP1Only`, `HTTP2Only`, `HTTP2Optional`, `HTTP2Preferred`, or `None` |
+| `mutual_authentication` | object | no | — | mTLS block (`mode`, `trust_store_arn`, `advertise_trust_store_ca_names`, `ignore_client_certificate_expiry`) |
+
 ## How It Works
 
 ```
@@ -357,7 +369,8 @@ make testacc
 │       ├── asg_availability_zone_distribution/ # AZ distribution patcher
 │       ├── asg_capacity_reservation_specification/ # Capacity reservation patcher
 │       ├── alb_attributes/                  # ALB attributes patcher
-│       └── target_group_attributes/         # Target group attributes patcher
+│       ├── target_group_attributes/         # Target group attributes patcher
+│       └── listener_attributes/             # Listener ALPN & mTLS patcher
 ├── examples/            # Example Terraform configurations
 ├── cmd/debug/           # CLI tool for testing discovery locally
 ├── main.go

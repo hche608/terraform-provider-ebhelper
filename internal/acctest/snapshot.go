@@ -376,6 +376,36 @@ func CaptureTGSnapshotTree(ctx context.Context, clients *awsclient.Clients, tgAR
 	return tree, nil
 }
 
+// CaptureListenerSnapshotTree captures a full normalized Snapshot of an ELBv2 Listener.
+// Unordered slices (Certificates, ClientCertificateIdentityFilters) are sorted
+// deterministically; DefaultActions preserves order.
+func CaptureListenerSnapshotTree(ctx context.Context, clients *awsclient.Clients, listenerARN string) (Snapshot, error) {
+	out, err := clients.ELBv2.DescribeListeners(ctx, &elasticloadbalancingv2.DescribeListenersInput{
+		ListenerArns: []string{listenerARN},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(out.Listeners) == 0 {
+		return nil, nil
+	}
+	tree, err := ToNormalizedTree(out.Listeners[0])
+	if err != nil {
+		return nil, err
+	}
+
+	sortSliceField(tree, "Certificates", mapFieldsKey("CertificateArn"))
+	if ma, ok := tree["MutualAuthentication"].(map[string]any); ok {
+		sortSliceField(ma, "ClientCertificateIdentityFilters", func(v any) string {
+			b, _ := json.Marshal(v)
+			return string(b)
+		})
+	}
+	// DefaultActions is intentionally NOT sorted: rule/action order is semantically significant.
+
+	return tree, nil
+}
+
 // CaptureEBSnapshotTree captures a full normalized Snapshot of an Elastic Beanstalk
 // environment (Environment description, Resources, and sorted OptionSettings).
 func CaptureEBSnapshotTree(ctx context.Context, appName, envName string) (Snapshot, error) {
@@ -501,6 +531,23 @@ func CaptureTGWithEB(ctx context.Context, clients *awsclient.Clients, tgARN, app
 		return nil, err
 	}
 	out := Snapshot{"tg": map[string]any(tgTree)}
+	if appName != "" && envName != "" {
+		ebTree, err := CaptureEBSnapshotTree(ctx, appName, envName)
+		if err != nil {
+			return nil, err
+		}
+		out["eb"] = map[string]any(ebTree)
+	}
+	return out, nil
+}
+
+// CaptureListenerWithEB captures a composite Snapshot {"listener": ..., "eb": ...} (omitting "eb" if appName is empty).
+func CaptureListenerWithEB(ctx context.Context, clients *awsclient.Clients, listenerARN, appName, envName string) (Snapshot, error) {
+	listenerTree, err := CaptureListenerSnapshotTree(ctx, clients, listenerARN)
+	if err != nil {
+		return nil, err
+	}
+	out := Snapshot{"listener": map[string]any(listenerTree)}
 	if appName != "" && envName != "" {
 		ebTree, err := CaptureEBSnapshotTree(ctx, appName, envName)
 		if err != nil {
