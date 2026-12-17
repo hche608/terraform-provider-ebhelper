@@ -164,12 +164,13 @@ func TestListenerAttributes_ALPN_CRUDAndImport(t *testing.T) {
 			}},
 		}, nil).Times(2)
 
-	// Step 2: post-update refresh + Step 3 import read
+	// Step 2: post-update refresh + Step 3 import read (AWS returns default Mode="off" on TLS listeners)
 	mockELB.On("DescribeListeners", mock.Anything, mock.Anything, mock.Anything).
 		Return(&elasticloadbalancingv2.DescribeListenersOutput{
 			Listeners: []elbv2types.Listener{{
-				ListenerArn: aws.String(testListenerARN),
-				AlpnPolicy:  []string{"HTTP2Optional"},
+				ListenerArn:          aws.String(testListenerARN),
+				AlpnPolicy:           []string{"HTTP2Optional"},
+				MutualAuthentication: &elbv2types.MutualAuthenticationAttributes{Mode: aws.String("off")},
 			}},
 		}, nil)
 
@@ -240,11 +241,12 @@ func TestListenerAttributes_MutualAuth_CRUDAndImport(t *testing.T) {
 			}},
 		}, nil).Times(2)
 
-	// Step 2: post-update refresh + Step 3 import read
+	// Step 2: post-update refresh + Step 3 import read (AWS returns default AlpnPolicy=["None"])
 	mockELB.On("DescribeListeners", mock.Anything, mock.Anything, mock.Anything).
 		Return(&elasticloadbalancingv2.DescribeListenersOutput{
 			Listeners: []elbv2types.Listener{{
 				ListenerArn: aws.String(testListenerARN),
+				AlpnPolicy:  []string{"None"},
 				MutualAuthentication: &elbv2types.MutualAuthenticationAttributes{
 					Mode: aws.String("passthrough"),
 				},

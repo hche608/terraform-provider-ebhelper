@@ -226,7 +226,7 @@ func (r *Resource) Read(ctx context.Context, req resource.ReadRequest, resp *res
 	listener := output.Listeners[0]
 	isImport := state.AlpnPolicy.IsNull() && state.MutualAuthentication == nil
 
-	if !state.AlpnPolicy.IsNull() || (isImport && len(listener.AlpnPolicy) > 0) {
+	if !state.AlpnPolicy.IsNull() || (isImport && len(listener.AlpnPolicy) > 0 && listener.AlpnPolicy[0] != "None") {
 		if len(listener.AlpnPolicy) > 0 {
 			state.AlpnPolicy = types.StringValue(listener.AlpnPolicy[0])
 		} else {
@@ -234,7 +234,11 @@ func (r *Resource) Read(ctx context.Context, req resource.ReadRequest, resp *res
 		}
 	}
 
-	if state.MutualAuthentication != nil || (isImport && listener.MutualAuthentication != nil && aws.ToString(listener.MutualAuthentication.Mode) != "") {
+	maMode := ""
+	if listener.MutualAuthentication != nil {
+		maMode = aws.ToString(listener.MutualAuthentication.Mode)
+	}
+	if state.MutualAuthentication != nil || (isImport && maMode != "" && maMode != "off") {
 		state.MutualAuthentication = readMutualAuth(listener.MutualAuthentication, state.MutualAuthentication)
 	}
 
