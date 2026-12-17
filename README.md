@@ -211,6 +211,79 @@ Configures the default instance warmup period on an EB-managed ASG. On destroy, 
 
 ---
 
+### ebhelper_asg_metrics_collection
+
+Configures CloudWatch metrics collection on an EB-managed ASG. On destroy, disables the managed metrics (or all metrics if omitted).
+
+| Name | Type | Required | Default | Description |
+|------|------|----------|---------|-------------|
+| `asg_name` | string | yes | — | ASG name (ForceNew) |
+| `granularity` | string | no | `"1Minute"` | Metric granularity (`1Minute`) |
+| `metrics` | set(string) | no | — | Metrics to enable (omit for all metrics) |
+
+---
+
+### ebhelper_asg_suspended_processes
+
+Suspends specified scaling processes on an EB-managed ASG. On destroy, resumes the managed processes.
+
+| Name | Type | Required | Default | Description |
+|------|------|----------|---------|-------------|
+| `asg_name` | string | yes | — | ASG name (ForceNew) |
+| `processes` | set(string) | yes | — | Scaling processes to suspend |
+
+---
+
+### ebhelper_asg_warm_pool
+
+Configures a warm pool on an EB-managed ASG. On destroy, deletes the warm pool.
+
+| Name | Type | Required | Default | Description |
+|------|------|----------|---------|-------------|
+| `asg_name` | string | yes | — | ASG name (ForceNew) |
+| `pool_state` | string | no | `"Stopped"` | `Stopped`, `Running`, or `Hibernated` |
+| `min_size` | number | no | `0` | Minimum instances in warm pool |
+| `max_group_prepared_capacity` | number | no | — | Max prepared capacity (`-1` to clear) |
+| `reuse_on_scale_in` | bool | no | `false` | Return instances to warm pool on scale-in |
+| `force_delete` | bool | no | `true` | Force-delete warm pool on destroy |
+
+---
+
+### ebhelper_asg_instance_protection
+
+Configures `NewInstancesProtectedFromScaleIn` on an EB-managed ASG. On destroy, resets to `false`.
+
+| Name | Type | Required | Default | Description |
+|------|------|----------|---------|-------------|
+| `asg_name` | string | yes | — | ASG name (ForceNew) |
+| `protect_from_scale_in` | bool | yes | — | Protect newly launched instances from scale-in |
+
+---
+
+### ebhelper_asg_availability_zone_distribution
+
+Configures Availability Zone capacity distribution strategy on an EB-managed ASG. On destroy, resets to `balanced-best-effort`.
+
+| Name | Type | Required | Default | Description |
+|------|------|----------|---------|-------------|
+| `asg_name` | string | yes | — | ASG name (ForceNew) |
+| `capacity_distribution_strategy` | string | yes | — | `balanced-only`, `balanced-best-effort`, or `reservations-then-balanced` |
+
+---
+
+### ebhelper_asg_capacity_reservation_specification
+
+Configures EC2 Capacity Reservation preferences and targets on an EB-managed ASG. On destroy, resets to `default`.
+
+| Name | Type | Required | Default | Description |
+|------|------|----------|---------|-------------|
+| `asg_name` | string | yes | — | ASG name (ForceNew) |
+| `capacity_reservation_preference` | string | yes | — | `capacity-reservations-only`, `capacity-reservations-first`, `none`, or `default` |
+| `capacity_reservation_ids` | set(string) | no | — | Target Capacity Reservation IDs |
+| `capacity_reservation_resource_group_arns` | set(string) | no | — | Target Capacity Reservation resource group ARNs |
+
+---
+
 ### ebhelper_alb_attributes
 
 Manages selected ALB attributes on an EB-created Application Load Balancer (only tracks attributes specified in configuration).
@@ -277,6 +350,12 @@ make testacc
 │       ├── asg_default_cooldown/            # Default cooldown patcher
 │       ├── asg_max_instance_lifetime/       # Max instance lifetime patcher
 │       ├── asg_default_instance_warmup/     # Default instance warmup patcher
+│       ├── asg_metrics_collection/          # Metrics collection patcher
+│       ├── asg_suspended_processes/         # Suspended processes patcher
+│       ├── asg_warm_pool/                   # Warm pool patcher
+│       ├── asg_instance_protection/         # Instance protection patcher
+│       ├── asg_availability_zone_distribution/ # AZ distribution patcher
+│       ├── asg_capacity_reservation_specification/ # Capacity reservation patcher
 │       ├── alb_attributes/                  # ALB attributes patcher
 │       └── target_group_attributes/         # Target group attributes patcher
 ├── examples/            # Example Terraform configurations

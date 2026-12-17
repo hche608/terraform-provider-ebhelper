@@ -10,12 +10,18 @@ import (
 	"github.com/hche608/terraform-provider-ebhelper/internal/awsclient"
 
 	"github.com/hche608/terraform-provider-ebhelper/internal/resources/alb_attributes"
+	"github.com/hche608/terraform-provider-ebhelper/internal/resources/asg_availability_zone_distribution"
+	"github.com/hche608/terraform-provider-ebhelper/internal/resources/asg_capacity_reservation_specification"
 	"github.com/hche608/terraform-provider-ebhelper/internal/resources/asg_default_cooldown"
 	"github.com/hche608/terraform-provider-ebhelper/internal/resources/asg_default_instance_warmup"
 	"github.com/hche608/terraform-provider-ebhelper/internal/resources/asg_health_check"
 	"github.com/hche608/terraform-provider-ebhelper/internal/resources/asg_instance_maintenance_policy"
+	"github.com/hche608/terraform-provider-ebhelper/internal/resources/asg_instance_protection"
 	"github.com/hche608/terraform-provider-ebhelper/internal/resources/asg_max_instance_lifetime"
+	"github.com/hche608/terraform-provider-ebhelper/internal/resources/asg_metrics_collection"
+	"github.com/hche608/terraform-provider-ebhelper/internal/resources/asg_suspended_processes"
 	"github.com/hche608/terraform-provider-ebhelper/internal/resources/asg_termination_policy"
+	"github.com/hche608/terraform-provider-ebhelper/internal/resources/asg_warm_pool"
 	"github.com/hche608/terraform-provider-ebhelper/internal/resources/environment_info"
 	"github.com/hche608/terraform-provider-ebhelper/internal/resources/target_group_attributes"
 )
@@ -53,6 +59,12 @@ func (p *TestProvider) Resources(_ context.Context) []func() resource.Resource {
 		asg_default_cooldown.NewResource,
 		asg_max_instance_lifetime.NewResource,
 		asg_default_instance_warmup.NewResource,
+		asg_metrics_collection.NewResource,
+		asg_suspended_processes.NewResource,
+		asg_warm_pool.NewResource,
+		asg_instance_protection.NewResource,
+		asg_availability_zone_distribution.NewResource,
+		asg_capacity_reservation_specification.NewResource,
 		alb_attributes.NewResource,
 		target_group_attributes.NewResource,
 	}

@@ -69,12 +69,18 @@ func TestResources_TypeNames(t *testing.T) {
 
 	expected := []string{
 		"ebhelper_alb_attributes",
+		"ebhelper_asg_availability_zone_distribution",
+		"ebhelper_asg_capacity_reservation_specification",
 		"ebhelper_asg_default_cooldown",
 		"ebhelper_asg_default_instance_warmup",
 		"ebhelper_asg_health_check",
 		"ebhelper_asg_instance_maintenance_policy",
+		"ebhelper_asg_instance_protection",
 		"ebhelper_asg_max_instance_lifetime",
+		"ebhelper_asg_metrics_collection",
+		"ebhelper_asg_suspended_processes",
 		"ebhelper_asg_termination_policy",
+		"ebhelper_asg_warm_pool",
 		"ebhelper_environment_info",
 		"ebhelper_target_group_attributes",
 	}
