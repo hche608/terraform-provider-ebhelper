@@ -52,6 +52,62 @@ func (m *MockASGClient) UpdateAutoScalingGroup(ctx context.Context, params *auto
 	return args.Get(0).(*autoscaling.UpdateAutoScalingGroupOutput), args.Error(1)
 }
 
+func (m *MockASGClient) EnableMetricsCollection(ctx context.Context, params *autoscaling.EnableMetricsCollectionInput, optFns ...func(*autoscaling.Options)) (*autoscaling.EnableMetricsCollectionOutput, error) {
+	args := m.Called(ctx, params, optFns)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*autoscaling.EnableMetricsCollectionOutput), args.Error(1)
+}
+
+func (m *MockASGClient) DisableMetricsCollection(ctx context.Context, params *autoscaling.DisableMetricsCollectionInput, optFns ...func(*autoscaling.Options)) (*autoscaling.DisableMetricsCollectionOutput, error) {
+	args := m.Called(ctx, params, optFns)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*autoscaling.DisableMetricsCollectionOutput), args.Error(1)
+}
+
+func (m *MockASGClient) SuspendProcesses(ctx context.Context, params *autoscaling.SuspendProcessesInput, optFns ...func(*autoscaling.Options)) (*autoscaling.SuspendProcessesOutput, error) {
+	args := m.Called(ctx, params, optFns)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*autoscaling.SuspendProcessesOutput), args.Error(1)
+}
+
+func (m *MockASGClient) ResumeProcesses(ctx context.Context, params *autoscaling.ResumeProcessesInput, optFns ...func(*autoscaling.Options)) (*autoscaling.ResumeProcessesOutput, error) {
+	args := m.Called(ctx, params, optFns)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*autoscaling.ResumeProcessesOutput), args.Error(1)
+}
+
+func (m *MockASGClient) PutWarmPool(ctx context.Context, params *autoscaling.PutWarmPoolInput, optFns ...func(*autoscaling.Options)) (*autoscaling.PutWarmPoolOutput, error) {
+	args := m.Called(ctx, params, optFns)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*autoscaling.PutWarmPoolOutput), args.Error(1)
+}
+
+func (m *MockASGClient) DescribeWarmPool(ctx context.Context, params *autoscaling.DescribeWarmPoolInput, optFns ...func(*autoscaling.Options)) (*autoscaling.DescribeWarmPoolOutput, error) {
+	args := m.Called(ctx, params, optFns)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*autoscaling.DescribeWarmPoolOutput), args.Error(1)
+}
+
+func (m *MockASGClient) DeleteWarmPool(ctx context.Context, params *autoscaling.DeleteWarmPoolInput, optFns ...func(*autoscaling.Options)) (*autoscaling.DeleteWarmPoolOutput, error) {
+	args := m.Called(ctx, params, optFns)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*autoscaling.DeleteWarmPoolOutput), args.Error(1)
+}
+
 // MockELBClient is a mock implementation of awsclient.ELBClient.
 type MockELBClient struct {
 	mock.Mock

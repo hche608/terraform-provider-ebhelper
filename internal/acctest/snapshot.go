@@ -278,9 +278,33 @@ func CaptureASGSnapshotTree(ctx context.Context, clients *awsclient.Clients, asg
 	sortSliceField(tree, "TrafficSources", mapFieldsKey("Type", "Identifier"))
 	sortSliceField(tree, "EnabledMetrics", mapFieldsKey("Metric"))
 	sortSliceField(tree, "SuspendedProcesses", mapFieldsKey("ProcessName"))
+	// Strip SuspensionReason timestamp so drift/re-suspend tests compare deterministically.
+	if sp, ok := tree["SuspendedProcesses"].([]any); ok {
+		for _, item := range sp {
+			if m, ok := item.(map[string]any); ok {
+				delete(m, "SuspensionReason")
+			}
+		}
+	}
 	sortSliceField(tree, "Tags", mapFieldsKey("Key", "ResourceId", "Value"))
 	sortSliceField(tree, "Instances", mapFieldsKey("InstanceId"))
 	// TerminationPolicies is intentionally NOT sorted: order is semantically significant.
+
+	wpOut, err := clients.AutoScaling.DescribeWarmPool(ctx, &autoscaling.DescribeWarmPoolInput{
+		AutoScalingGroupName: aws.String(asgName),
+	})
+	if err != nil {
+		return nil, err
+	}
+	if wpOut.WarmPoolConfiguration != nil {
+		wpTree, err := ToNormalizedTree(wpOut.WarmPoolConfiguration)
+		if err != nil {
+			return nil, err
+		}
+		tree["WarmPoolConfiguration"] = map[string]any(wpTree)
+	} else {
+		tree["WarmPoolConfiguration"] = nil
+	}
 
 	return tree, nil
 }
