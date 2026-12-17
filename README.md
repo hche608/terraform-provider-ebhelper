@@ -17,7 +17,7 @@ When managing Elastic Beanstalk with Terraform, you hit two problems:
 This provider solves both:
 
 - `ebhelper_environment_info` — a managed resource that discovers EB infrastructure **during apply** with polling/retry, then exposes attributes downstream
-- `ebhelper_asg_*` / `ebhelper_alb_attributes` / `ebhelper_target_group_attributes` / `ebhelper_listener_attributes` — **property patchers** that update specific ASG/ALB/Target Group/Listener fields without taking ownership of the full EB-managed resource
+- `ebhelper_asg_*` / `ebhelper_lb_attributes` / `ebhelper_alb_attributes` / `ebhelper_target_group_attributes` / `ebhelper_listener_attributes` — **property patchers** that update specific ASG/LB/Target Group/Listener fields without taking ownership of the full EB-managed resource
 
 For settings that already have native standalone resources (`aws_autoscaling_schedule`, `aws_autoscaling_policy`, etc.), just use the discovered `asg_name` directly — no need for this provider.
 
@@ -108,7 +108,7 @@ resource "aws_autoscaling_schedule" "scale_up" {
 
 ## Resources
 
-The provider exposes **16 resources** (1 deferred discovery resource and 15 non-owning attribute patchers):
+The provider exposes **17 resources** (1 deferred discovery resource and 16 non-owning attribute patchers):
 
 | Resource | Purpose | Docs |
 |----------|---------|------|
@@ -125,7 +125,8 @@ The provider exposes **16 resources** (1 deferred discovery resource and 15 non-
 | `ebhelper_asg_instance_protection` | ASG new-instance scale-in protection | [docs](docs/resources/asg_instance_protection.md) |
 | `ebhelper_asg_availability_zone_distribution` | ASG AZ capacity distribution strategy | [docs](docs/resources/asg_availability_zone_distribution.md) |
 | `ebhelper_asg_capacity_reservation_specification` | ASG EC2 Capacity Reservation preference and targets | [docs](docs/resources/asg_capacity_reservation_specification.md) |
-| `ebhelper_alb_attributes` | ALB attributes on EB-managed load balancers | [docs](docs/resources/alb_attributes.md) |
+| `ebhelper_alb_attributes` | ALB attributes on EB-managed load balancers (kept for backward compatibility) | [docs](docs/resources/alb_attributes.md) |
+| `ebhelper_lb_attributes` | Generic ELBv2 Load Balancer (ALB/NLB/GWLB) attributes, including NLB cross-zone | [docs](docs/resources/lb_attributes.md) |
 | `ebhelper_target_group_attributes` | Target Group attributes on EB-managed ALB/NLB target groups | [docs](docs/resources/target_group_attributes.md) |
 | `ebhelper_listener_attributes` | ALPN policy and mTLS on EB-managed ELBv2 listeners | [docs](docs/resources/listener_attributes.md) |
 
@@ -307,12 +308,23 @@ Configures EC2 Capacity Reservation preferences and targets on an EB-managed ASG
 
 ### ebhelper_alb_attributes
 
-Manages selected ALB attributes on an EB-created Application Load Balancer (only tracks attributes specified in configuration).
+Manages selected ALB attributes on an EB-created Application Load Balancer (only tracks attributes specified in configuration). Kept for backward compatibility; prefer `ebhelper_lb_attributes` for NLB/GWLB or new configurations.
 
 | Name | Type | Required | Default | Description |
 |------|------|----------|---------|-------------|
 | `load_balancer_arn` | string | yes | — | ALB ARN (ForceNew) |
 | `attributes` | map(string) | yes | — | Map of ALB attribute key-value pairs |
+
+---
+
+### ebhelper_lb_attributes
+
+Manages selected ELBv2 Load Balancer attributes on an EB-created ALB, NLB, or GWLB, including `load_balancing.cross_zone.enabled` (only tracks attributes specified in configuration).
+
+| Name | Type | Required | Default | Description |
+|------|------|----------|---------|-------------|
+| `load_balancer_arn` | string | yes | — | ELBv2 Load Balancer ARN (ForceNew) |
+| `attributes` | map(string) | yes | — | Map of load balancer attribute key-value pairs |
 
 ---
 
@@ -395,7 +407,8 @@ make docs-validate
 │       ├── asg_instance_protection/                # Instance protection patcher
 │       ├── asg_availability_zone_distribution/     # AZ distribution patcher
 │       ├── asg_capacity_reservation_specification/ # Capacity reservation patcher
-│       ├── alb_attributes/                         # ALB attributes patcher
+│       ├── alb_attributes/                         # ALB attributes alias (backward-compatible)
+│       ├── lb_attributes/                          # Generic ELBv2 Load Balancer attributes patcher
 │       ├── target_group_attributes/                # Target group attributes patcher
 │       └── listener_attributes/                    # Listener ALPN & mTLS patcher
 ├── docs/                # Generated Terraform Registry documentation

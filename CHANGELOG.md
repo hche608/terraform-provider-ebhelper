@@ -16,7 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ebhelper_asg_instance_protection`: manage `NewInstancesProtectedFromScaleIn` on EB-managed ASGs
 - `ebhelper_asg_availability_zone_distribution`: manage AZ capacity distribution strategy on EB-managed ASGs
 - `ebhelper_asg_capacity_reservation_specification`: manage EC2 Capacity Reservation preferences and targets on EB-managed ASGs
-- `ebhelper_target_group_attributes`: manage target group attributes on EB-managed ALB/NLB target groups
+- `ebhelper_lb_attributes`: manage generic ELBv2 Load Balancer (ALB/NLB/GWLB) attributes, including NLB `load_balancing.cross_zone.enabled`, sharing underlying implementation with `ebhelper_alb_attributes`
+- `ebhelper_target_group_attributes`: manage target group attributes on EB-managed ALB/NLB target groups (including NLB `load_balancing.cross_zone.enabled` examples and acceptance coverage)
 - `ebhelper_listener_attributes`: manage ALPN policy and mutual authentication (mTLS) on EB-managed ELBv2 listeners
 - `ImportState` support across all resources
 - Real AWS acceptance test suite (`TF_ACC=1`) with `Snapshot + Match` framework

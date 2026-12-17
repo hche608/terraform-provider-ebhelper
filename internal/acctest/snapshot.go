@@ -309,10 +309,11 @@ func CaptureASGSnapshotTree(ctx context.Context, clients *awsclient.Clients, asg
 	return tree, nil
 }
 
-// CaptureALBSnapshotTree captures a full normalized Snapshot of an ALB (metadata + Attributes map).
-func CaptureALBSnapshotTree(ctx context.Context, clients *awsclient.Clients, albARN string) (Snapshot, error) {
+// CaptureLBSnapshotTree captures a full normalized Snapshot of an ELBv2 Load Balancer (ALB, NLB, or GWLB)
+// including its metadata and Attributes map.
+func CaptureLBSnapshotTree(ctx context.Context, clients *awsclient.Clients, lbARN string) (Snapshot, error) {
 	lbOut, err := clients.ELBv2.DescribeLoadBalancers(ctx, &elasticloadbalancingv2.DescribeLoadBalancersInput{
-		LoadBalancerArns: []string{albARN},
+		LoadBalancerArns: []string{lbARN},
 	})
 	if err != nil {
 		return nil, err
@@ -329,7 +330,7 @@ func CaptureALBSnapshotTree(ctx context.Context, clients *awsclient.Clients, alb
 	sortSliceField(tree, "SecurityGroups", stringKey)
 
 	attrOut, err := clients.ELBv2.DescribeLoadBalancerAttributes(ctx, &elasticloadbalancingv2.DescribeLoadBalancerAttributesInput{
-		LoadBalancerArn: aws.String(albARN),
+		LoadBalancerArn: aws.String(lbARN),
 	})
 	if err != nil {
 		return nil, err
@@ -341,6 +342,11 @@ func CaptureALBSnapshotTree(ctx context.Context, clients *awsclient.Clients, alb
 	tree["Attributes"] = attrs
 
 	return tree, nil
+}
+
+// CaptureALBSnapshotTree captures a full normalized Snapshot of an ALB (metadata + Attributes map).
+func CaptureALBSnapshotTree(ctx context.Context, clients *awsclient.Clients, albARN string) (Snapshot, error) {
+	return CaptureLBSnapshotTree(ctx, clients, albARN)
 }
 
 // CaptureTGSnapshotTree captures a full normalized Snapshot of a Target Group (metadata + Attributes map).
@@ -488,6 +494,23 @@ func CaptureASGWithEB(ctx context.Context, clients *awsclient.Clients, asgName, 
 		return nil, err
 	}
 	out := Snapshot{"asg": map[string]any(asgTree)}
+	if appName != "" && envName != "" {
+		ebTree, err := CaptureEBSnapshotTree(ctx, appName, envName)
+		if err != nil {
+			return nil, err
+		}
+		out["eb"] = map[string]any(ebTree)
+	}
+	return out, nil
+}
+
+// CaptureLBWithEB captures a composite Snapshot {"lb": ..., "eb": ...} (omitting "eb" if appName is empty).
+func CaptureLBWithEB(ctx context.Context, clients *awsclient.Clients, lbARN, appName, envName string) (Snapshot, error) {
+	lbTree, err := CaptureLBSnapshotTree(ctx, clients, lbARN)
+	if err != nil {
+		return nil, err
+	}
+	out := Snapshot{"lb": map[string]any(lbTree)}
 	if appName != "" && envName != "" {
 		ebTree, err := CaptureEBSnapshotTree(ctx, appName, envName)
 		if err != nil {

@@ -50,6 +50,7 @@ func TestAccTargetGroupAttributes_existingNLB(t *testing.T) {
 	restoreKeys := []string{
 		"deregistration_delay.timeout_seconds",
 		"deregistration_delay.connection_termination.enabled",
+		"load_balancing.cross_zone.enabled",
 	}
 	tgMap, _ := before["tg"].(map[string]any)
 	origAttrs, _ := tgMap["Attributes"].(map[string]any)
@@ -84,10 +85,12 @@ func TestAccTargetGroupAttributes_existingNLB(t *testing.T) {
 	step1Attrs := map[string]string{
 		"deregistration_delay.timeout_seconds":                "45",
 		"deregistration_delay.connection_termination.enabled": "true",
+		"load_balancing.cross_zone.enabled":                   "true",
 	}
 	step2Attrs := map[string]string{
 		"deregistration_delay.timeout_seconds":                "30",
 		"deregistration_delay.connection_termination.enabled": "false",
+		"load_balancing.cross_zone.enabled":                   "use_load_balancer_configuration",
 	}
 	step1Patch := tgPatchFromMap(step1Attrs)
 	step2Patch := tgPatchFromMap(step2Attrs)
@@ -105,6 +108,7 @@ func TestAccTargetGroupAttributes_existingNLB(t *testing.T) {
 				ConfigStateChecks: []statecheck.StateCheck{
 					statecheck.ExpectKnownValue(resourceName, tfjsonpath.New("attributes").AtMapKey("deregistration_delay.timeout_seconds"), knownvalue.StringExact("45")),
 					statecheck.ExpectKnownValue(resourceName, tfjsonpath.New("attributes").AtMapKey("deregistration_delay.connection_termination.enabled"), knownvalue.StringExact("true")),
+					statecheck.ExpectKnownValue(resourceName, tfjsonpath.New("attributes").AtMapKey("load_balancing.cross_zone.enabled"), knownvalue.StringExact("true")),
 					acctest.StateCheckMatch(t, before, captureTG, step1Patch),
 				},
 			},
@@ -113,6 +117,7 @@ func TestAccTargetGroupAttributes_existingNLB(t *testing.T) {
 				ConfigStateChecks: []statecheck.StateCheck{
 					statecheck.ExpectKnownValue(resourceName, tfjsonpath.New("attributes").AtMapKey("deregistration_delay.timeout_seconds"), knownvalue.StringExact("30")),
 					statecheck.ExpectKnownValue(resourceName, tfjsonpath.New("attributes").AtMapKey("deregistration_delay.connection_termination.enabled"), knownvalue.StringExact("false")),
+					statecheck.ExpectKnownValue(resourceName, tfjsonpath.New("attributes").AtMapKey("load_balancing.cross_zone.enabled"), knownvalue.StringExact("use_load_balancer_configuration")),
 					acctest.StateCheckMatch(t, before, captureTG, step2Patch),
 				},
 			},

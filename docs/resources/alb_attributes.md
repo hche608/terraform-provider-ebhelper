@@ -11,6 +11,8 @@ Configures attributes on an ALB managed by Elastic Beanstalk.
 
 Only tracks attributes specified in configuration — AWS default attributes are not managed. Removing a key from `attributes` (or destroying this resource) stops tracking it in Terraform state without resetting the attribute on the ALB.
 
+~> **Note:** `ebhelper_alb_attributes` is kept for backward compatibility. For Network Load Balancers (NLB), Gateway Load Balancers (GWLB), or new configurations, prefer [`ebhelper_lb_attributes`](lb_attributes.md).
+
 ## Example Usage
 
 ```terraform

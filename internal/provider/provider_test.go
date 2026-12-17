@@ -82,6 +82,7 @@ func TestResources_TypeNames(t *testing.T) {
 		"ebhelper_asg_termination_policy",
 		"ebhelper_asg_warm_pool",
 		"ebhelper_environment_info",
+		"ebhelper_lb_attributes",
 		"ebhelper_listener_attributes",
 		"ebhelper_target_group_attributes",
 	}
