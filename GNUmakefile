@@ -15,10 +15,10 @@ install: build
 	cp ${BINARY} ~/.terraform.d/plugins/${HOSTNAME}/${NAMESPACE}/${NAME}/${VERSION}/${OS_ARCH}/
 
 test:
-	go test ./... -count=1 -v
+	go test -race ./... -count=1
 
 testacc:
-	TF_ACC=1 go test ./... -count=1 -v -run TestAcc
+	TF_ACC=1 go test -p 1 ./... -count=1 -v -run TestAcc -timeout 45m
 
 clean:
 	rm -f ${BINARY}
