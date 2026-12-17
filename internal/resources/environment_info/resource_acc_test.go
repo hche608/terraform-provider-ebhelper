@@ -14,6 +14,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/knownvalue"
 	"github.com/hashicorp/terraform-plugin-testing/statecheck"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
 	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 	"github.com/hche608/terraform-provider-ebhelper/internal/acctest"
 	"github.com/hche608/terraform-provider-ebhelper/internal/awsclient"
@@ -24,6 +25,19 @@ func TestAccEnvironmentInfo_basic(t *testing.T) {
 	target := acctest.ResolveEBTarget(t)
 	clients := acctest.NewAWSClients(t)
 
+	var beforeEB acctest.Snapshot
+	if target.Existing {
+		var err error
+		beforeEB, err = acctest.CaptureEB(context.Background(), target.AppName, target.EnvName)
+		if err != nil {
+			t.Fatalf("failed to capture baseline EB snapshot for %s/%s: %v", target.AppName, target.EnvName, err)
+		}
+	}
+
+	captureEB := func(ctx context.Context) (acctest.Snapshot, error) {
+		return acctest.CaptureEB(ctx, target.AppName, target.EnvName)
+	}
+
 	resourceName := "ebhelper_environment_info.test"
 	importID := fmt.Sprintf("%s/%s", target.AppName, target.EnvName)
 
@@ -31,6 +45,16 @@ func TestAccEnvironmentInfo_basic(t *testing.T) {
 		PreCheck:                 func() { acctest.PreCheck(t) },
 		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
 		ExternalProviders:        target.ExternalProviders,
+		CheckDestroy: func(_ *terraform.State) error {
+			if beforeEB != nil {
+				afterEB, err := captureEB(context.Background())
+				if err != nil {
+					return err
+				}
+				acctest.AssertMatch(t, beforeEB, afterEB, nil)
+			}
+			return nil
+		},
 		Steps: []resource.TestStep{
 			{
 				Config: testAccEnvironmentInfoConfig(target, 5, 300),
@@ -43,6 +67,7 @@ func TestAccEnvironmentInfo_basic(t *testing.T) {
 					statecheck.ExpectKnownValue(resourceName, tfjsonpath.New("environment_id"), knownvalue.NotNull()),
 					statecheck.ExpectKnownValue(resourceName, tfjsonpath.New("asg_name"), knownvalue.NotNull()),
 					stateCheckEnvironmentInfoMatchesAWS(resourceName, clients, target.EnvName),
+					acctest.StateCheckMatch(t, beforeEB, captureEB, nil),
 				},
 			},
 			{
@@ -51,6 +76,7 @@ func TestAccEnvironmentInfo_basic(t *testing.T) {
 					statecheck.ExpectKnownValue(resourceName, tfjsonpath.New("polling_interval"), knownvalue.Int64Exact(15)),
 					statecheck.ExpectKnownValue(resourceName, tfjsonpath.New("polling_timeout"), knownvalue.Int64Exact(180)),
 					stateCheckEnvironmentInfoMatchesAWS(resourceName, clients, target.EnvName),
+					acctest.StateCheckMatch(t, beforeEB, captureEB, nil),
 				},
 			},
 			{

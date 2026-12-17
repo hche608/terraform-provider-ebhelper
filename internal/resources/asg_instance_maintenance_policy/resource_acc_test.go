@@ -22,10 +22,18 @@ func TestAccASGInstanceMaintenancePolicy_basic(t *testing.T) {
 	target := acctest.ResolveEBTarget(t)
 	clients := acctest.NewAWSClients(t)
 
+	var before acctest.Snapshot
+	capture := func(ctx context.Context) (acctest.Snapshot, error) {
+		return acctest.CaptureASGWithEB(ctx, clients, target.ASGName, target.AppName, target.EnvName)
+	}
 	if target.Existing {
 		orig, err := acctest.GetASG(context.Background(), clients, target.ASGName)
 		if err != nil || orig == nil {
 			t.Fatalf("failed to capture baseline ASG %q: %v", target.ASGName, err)
+		}
+		before, err = capture(context.Background())
+		if err != nil {
+			t.Fatalf("failed to capture baseline snapshot for %q: %v", target.ASGName, err)
 		}
 		restorePolicy := &asgtypes.InstanceMaintenancePolicy{
 			MinHealthyPercentage: aws.Int32(-1),
@@ -41,12 +49,24 @@ func TestAccASGInstanceMaintenancePolicy_basic(t *testing.T) {
 	}
 
 	resourceName := "ebhelper_asg_instance_maintenance_policy.test"
+	step1Patch := acctest.Patch{
+		acctest.Set(acctest.P("asg", "InstanceMaintenancePolicy"), map[string]any{
+			"MinHealthyPercentage": 90,
+			"MaxHealthyPercentage": 110,
+		}),
+	}
+	step2Patch := acctest.Patch{
+		acctest.Set(acctest.P("asg", "InstanceMaintenancePolicy"), map[string]any{
+			"MinHealthyPercentage": 100,
+			"MaxHealthyPercentage": 120,
+		}),
+	}
 
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { acctest.PreCheck(t) },
 		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
 		ExternalProviders:        target.ExternalProviders,
-		CheckDestroy:             testAccCheckASGMaintenancePolicyDestroy(clients),
+		CheckDestroy:             testAccCheckASGMaintenancePolicyDestroy(t, clients, capture, before),
 		Steps: []resource.TestStep{
 			{
 				Config: testAccASGMaintenancePolicyConfig(target, 90, 110),
@@ -54,6 +74,7 @@ func TestAccASGInstanceMaintenancePolicy_basic(t *testing.T) {
 					statecheck.ExpectKnownValue(resourceName, tfjsonpath.New("min_healthy_percentage"), knownvalue.Int64Exact(90)),
 					statecheck.ExpectKnownValue(resourceName, tfjsonpath.New("max_healthy_percentage"), knownvalue.Int64Exact(110)),
 					stateCheckASGMaintenancePolicyAWS(resourceName, clients, 90, 110),
+					acctest.StateCheckMatch(t, before, capture, step1Patch),
 				},
 			},
 			{
@@ -62,6 +83,7 @@ func TestAccASGInstanceMaintenancePolicy_basic(t *testing.T) {
 					statecheck.ExpectKnownValue(resourceName, tfjsonpath.New("min_healthy_percentage"), knownvalue.Int64Exact(100)),
 					statecheck.ExpectKnownValue(resourceName, tfjsonpath.New("max_healthy_percentage"), knownvalue.Int64Exact(120)),
 					stateCheckASGMaintenancePolicyAWS(resourceName, clients, 100, 120),
+					acctest.StateCheckMatch(t, before, capture, step2Patch),
 				},
 			},
 			{
@@ -93,6 +115,7 @@ func TestAccASGInstanceMaintenancePolicy_basic(t *testing.T) {
 				Config: testAccASGMaintenancePolicyConfig(target, 100, 120),
 				ConfigStateChecks: []statecheck.StateCheck{
 					stateCheckASGMaintenancePolicyAWS(resourceName, clients, 100, 120),
+					acctest.StateCheckMatch(t, before, capture, step2Patch),
 				},
 			},
 		},
@@ -145,21 +168,26 @@ func (c asgMaintenancePolicyAWS) CheckState(ctx context.Context, req statecheck.
 	}
 }
 
-func testAccCheckASGMaintenancePolicyDestroy(clients *awsclient.Clients) resource.TestCheckFunc {
+func testAccCheckASGMaintenancePolicyDestroy(t *testing.T, clients *awsclient.Clients, capture func(context.Context) (acctest.Snapshot, error), before acctest.Snapshot) resource.TestCheckFunc {
 	return func(s *terraform.State) error {
+		ctx := context.Background()
 		for _, rs := range s.RootModule().Resources {
 			if rs.Type != "ebhelper_asg_instance_maintenance_policy" {
 				continue
 			}
-			asg, err := acctest.GetASG(context.Background(), clients, rs.Primary.ID)
+			asg, err := acctest.GetASG(ctx, clients, rs.Primary.ID)
 			if err != nil {
 				return err
 			}
 			if asg == nil {
 				continue
 			}
-			if asg.InstanceMaintenancePolicy != nil {
-				return fmt.Errorf("ASG %q InstanceMaintenancePolicy still present after destroy: %+v", rs.Primary.ID, asg.InstanceMaintenancePolicy)
+			if before != nil {
+				after, err := capture(ctx)
+				if err != nil {
+					return err
+				}
+				acctest.AssertMatch(t, before, after, nil)
 			}
 		}
 		return nil

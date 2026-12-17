@@ -21,10 +21,18 @@ func TestAccASGMaxInstanceLifetime_basic(t *testing.T) {
 	target := acctest.ResolveEBTarget(t)
 	clients := acctest.NewAWSClients(t)
 
+	var before acctest.Snapshot
+	capture := func(ctx context.Context) (acctest.Snapshot, error) {
+		return acctest.CaptureASGWithEB(ctx, clients, target.ASGName, target.AppName, target.EnvName)
+	}
 	if target.Existing {
 		orig, err := acctest.GetASG(context.Background(), clients, target.ASGName)
 		if err != nil || orig == nil {
 			t.Fatalf("failed to capture baseline ASG %q: %v", target.ASGName, err)
+		}
+		before, err = capture(context.Background())
+		if err != nil {
+			t.Fatalf("failed to capture baseline snapshot for %q: %v", target.ASGName, err)
 		}
 		restoreLifetime := aws.Int32(0)
 		if orig.MaxInstanceLifetime != nil {
@@ -37,18 +45,21 @@ func TestAccASGMaxInstanceLifetime_basic(t *testing.T) {
 	}
 
 	resourceName := "ebhelper_asg_max_instance_lifetime.test"
+	step1Patch := acctest.Patch{acctest.Set(acctest.P("asg", "MaxInstanceLifetime"), 86400)}
+	step2Patch := acctest.Patch{acctest.Set(acctest.P("asg", "MaxInstanceLifetime"), 172800)}
 
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { acctest.PreCheck(t) },
 		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
 		ExternalProviders:        target.ExternalProviders,
-		CheckDestroy:             testAccCheckASGMaxInstanceLifetimeDestroy(clients),
+		CheckDestroy:             testAccCheckASGMaxInstanceLifetimeDestroy(t, clients, capture, before),
 		Steps: []resource.TestStep{
 			{
 				Config: testAccASGMaxInstanceLifetimeConfig(target, 86400),
 				ConfigStateChecks: []statecheck.StateCheck{
 					statecheck.ExpectKnownValue(resourceName, tfjsonpath.New("max_instance_lifetime_seconds"), knownvalue.Int64Exact(86400)),
 					stateCheckASGMaxLifetimeAWS(resourceName, clients, 86400),
+					acctest.StateCheckMatch(t, before, capture, step1Patch),
 				},
 			},
 			{
@@ -56,6 +67,7 @@ func TestAccASGMaxInstanceLifetime_basic(t *testing.T) {
 				ConfigStateChecks: []statecheck.StateCheck{
 					statecheck.ExpectKnownValue(resourceName, tfjsonpath.New("max_instance_lifetime_seconds"), knownvalue.Int64Exact(172800)),
 					stateCheckASGMaxLifetimeAWS(resourceName, clients, 172800),
+					acctest.StateCheckMatch(t, before, capture, step2Patch),
 				},
 			},
 			{
@@ -84,6 +96,7 @@ func TestAccASGMaxInstanceLifetime_basic(t *testing.T) {
 				Config: testAccASGMaxInstanceLifetimeConfig(target, 172800),
 				ConfigStateChecks: []statecheck.StateCheck{
 					stateCheckASGMaxLifetimeAWS(resourceName, clients, 172800),
+					acctest.StateCheckMatch(t, before, capture, step2Patch),
 				},
 			},
 		},
@@ -126,21 +139,26 @@ func (c asgMaxLifetimeAWS) CheckState(ctx context.Context, req statecheck.CheckS
 	}
 }
 
-func testAccCheckASGMaxInstanceLifetimeDestroy(clients *awsclient.Clients) resource.TestCheckFunc {
+func testAccCheckASGMaxInstanceLifetimeDestroy(t *testing.T, clients *awsclient.Clients, capture func(context.Context) (acctest.Snapshot, error), before acctest.Snapshot) resource.TestCheckFunc {
 	return func(s *terraform.State) error {
+		ctx := context.Background()
 		for _, rs := range s.RootModule().Resources {
 			if rs.Type != "ebhelper_asg_max_instance_lifetime" {
 				continue
 			}
-			asg, err := acctest.GetASG(context.Background(), clients, rs.Primary.ID)
+			asg, err := acctest.GetASG(ctx, clients, rs.Primary.ID)
 			if err != nil {
 				return err
 			}
 			if asg == nil {
 				continue
 			}
-			if got := aws.ToInt32(asg.MaxInstanceLifetime); got != 0 {
-				return fmt.Errorf("ASG %q MaxInstanceLifetime=%d after destroy, want 0", rs.Primary.ID, got)
+			if before != nil {
+				after, err := capture(ctx)
+				if err != nil {
+					return err
+				}
+				acctest.AssertMatch(t, before, after, nil)
 			}
 		}
 		return nil

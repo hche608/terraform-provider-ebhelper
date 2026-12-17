@@ -21,10 +21,18 @@ func TestAccASGDefaultInstanceWarmup_basic(t *testing.T) {
 	target := acctest.ResolveEBTarget(t)
 	clients := acctest.NewAWSClients(t)
 
+	var before acctest.Snapshot
+	capture := func(ctx context.Context) (acctest.Snapshot, error) {
+		return acctest.CaptureASGWithEB(ctx, clients, target.ASGName, target.AppName, target.EnvName)
+	}
 	if target.Existing {
 		orig, err := acctest.GetASG(context.Background(), clients, target.ASGName)
 		if err != nil || orig == nil {
 			t.Fatalf("failed to capture baseline ASG %q: %v", target.ASGName, err)
+		}
+		before, err = capture(context.Background())
+		if err != nil {
+			t.Fatalf("failed to capture baseline snapshot for %q: %v", target.ASGName, err)
 		}
 		restoreWarmup := aws.Int32(-1)
 		if orig.DefaultInstanceWarmup != nil {
@@ -37,18 +45,21 @@ func TestAccASGDefaultInstanceWarmup_basic(t *testing.T) {
 	}
 
 	resourceName := "ebhelper_asg_default_instance_warmup.test"
+	step1Patch := acctest.Patch{acctest.Set(acctest.P("asg", "DefaultInstanceWarmup"), 120)}
+	step2Patch := acctest.Patch{acctest.Set(acctest.P("asg", "DefaultInstanceWarmup"), 180)}
 
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { acctest.PreCheck(t) },
 		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
 		ExternalProviders:        target.ExternalProviders,
-		CheckDestroy:             testAccCheckASGDefaultInstanceWarmupDestroy(clients),
+		CheckDestroy:             testAccCheckASGDefaultInstanceWarmupDestroy(t, clients, capture, before),
 		Steps: []resource.TestStep{
 			{
 				Config: testAccASGDefaultInstanceWarmupConfig(target, 120),
 				ConfigStateChecks: []statecheck.StateCheck{
 					statecheck.ExpectKnownValue(resourceName, tfjsonpath.New("warmup_seconds"), knownvalue.Int64Exact(120)),
 					stateCheckASGWarmupAWS(resourceName, clients, 120),
+					acctest.StateCheckMatch(t, before, capture, step1Patch),
 				},
 			},
 			{
@@ -56,6 +67,7 @@ func TestAccASGDefaultInstanceWarmup_basic(t *testing.T) {
 				ConfigStateChecks: []statecheck.StateCheck{
 					statecheck.ExpectKnownValue(resourceName, tfjsonpath.New("warmup_seconds"), knownvalue.Int64Exact(180)),
 					stateCheckASGWarmupAWS(resourceName, clients, 180),
+					acctest.StateCheckMatch(t, before, capture, step2Patch),
 				},
 			},
 			{
@@ -84,6 +96,7 @@ func TestAccASGDefaultInstanceWarmup_basic(t *testing.T) {
 				Config: testAccASGDefaultInstanceWarmupConfig(target, 180),
 				ConfigStateChecks: []statecheck.StateCheck{
 					stateCheckASGWarmupAWS(resourceName, clients, 180),
+					acctest.StateCheckMatch(t, before, capture, step2Patch),
 				},
 			},
 		},
@@ -126,21 +139,26 @@ func (c asgWarmupAWS) CheckState(ctx context.Context, req statecheck.CheckStateR
 	}
 }
 
-func testAccCheckASGDefaultInstanceWarmupDestroy(clients *awsclient.Clients) resource.TestCheckFunc {
+func testAccCheckASGDefaultInstanceWarmupDestroy(t *testing.T, clients *awsclient.Clients, capture func(context.Context) (acctest.Snapshot, error), before acctest.Snapshot) resource.TestCheckFunc {
 	return func(s *terraform.State) error {
+		ctx := context.Background()
 		for _, rs := range s.RootModule().Resources {
 			if rs.Type != "ebhelper_asg_default_instance_warmup" {
 				continue
 			}
-			asg, err := acctest.GetASG(context.Background(), clients, rs.Primary.ID)
+			asg, err := acctest.GetASG(ctx, clients, rs.Primary.ID)
 			if err != nil {
 				return err
 			}
 			if asg == nil {
 				continue
 			}
-			if asg.DefaultInstanceWarmup != nil && aws.ToInt32(asg.DefaultInstanceWarmup) != -1 {
-				return fmt.Errorf("ASG %q DefaultInstanceWarmup=%d after destroy, want nil/-1", rs.Primary.ID, aws.ToInt32(asg.DefaultInstanceWarmup))
+			if before != nil {
+				after, err := capture(ctx)
+				if err != nil {
+					return err
+				}
+				acctest.AssertMatch(t, before, after, nil)
 			}
 		}
 		return nil

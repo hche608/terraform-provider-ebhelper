@@ -22,10 +22,18 @@ func TestAccASGTerminationPolicy_basic(t *testing.T) {
 	target := acctest.ResolveEBTarget(t)
 	clients := acctest.NewAWSClients(t)
 
+	var before acctest.Snapshot
+	capture := func(ctx context.Context) (acctest.Snapshot, error) {
+		return acctest.CaptureASGWithEB(ctx, clients, target.ASGName, target.AppName, target.EnvName)
+	}
 	if target.Existing {
 		orig, err := acctest.GetASG(context.Background(), clients, target.ASGName)
 		if err != nil || orig == nil {
 			t.Fatalf("failed to capture baseline ASG %q: %v", target.ASGName, err)
+		}
+		before, err = capture(context.Background())
+		if err != nil {
+			t.Fatalf("failed to capture baseline snapshot for %q: %v", target.ASGName, err)
 		}
 		acctest.RestoreASGOnCleanup(t, clients, target, &autoscaling.UpdateAutoScalingGroupInput{
 			AutoScalingGroupName: aws.String(target.ASGName),
@@ -34,12 +42,14 @@ func TestAccASGTerminationPolicy_basic(t *testing.T) {
 	}
 
 	resourceName := "ebhelper_asg_termination_policy.test"
+	step1Patch := acctest.Patch{acctest.Set(acctest.P("asg", "TerminationPolicies"), []string{"OldestInstance", "Default"})}
+	step2Patch := acctest.Patch{acctest.Set(acctest.P("asg", "TerminationPolicies"), []string{"NewestInstance", "Default"})}
 
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { acctest.PreCheck(t) },
 		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
 		ExternalProviders:        target.ExternalProviders,
-		CheckDestroy:             testAccCheckASGTerminationPolicyDestroy(clients),
+		CheckDestroy:             testAccCheckASGTerminationPolicyDestroy(t, clients, capture, before),
 		Steps: []resource.TestStep{
 			{
 				Config: testAccASGTerminationPolicyConfig(target, `"OldestInstance", "Default"`),
@@ -49,6 +59,7 @@ func TestAccASGTerminationPolicy_basic(t *testing.T) {
 						knownvalue.StringExact("Default"),
 					})),
 					stateCheckASGTerminationPolicyAWS(resourceName, clients, []string{"OldestInstance", "Default"}),
+					acctest.StateCheckMatch(t, before, capture, step1Patch),
 				},
 			},
 			{
@@ -59,6 +70,7 @@ func TestAccASGTerminationPolicy_basic(t *testing.T) {
 						knownvalue.StringExact("Default"),
 					})),
 					stateCheckASGTerminationPolicyAWS(resourceName, clients, []string{"NewestInstance", "Default"}),
+					acctest.StateCheckMatch(t, before, capture, step2Patch),
 				},
 			},
 			{
@@ -87,6 +99,7 @@ func TestAccASGTerminationPolicy_basic(t *testing.T) {
 				Config: testAccASGTerminationPolicyConfig(target, `"NewestInstance", "Default"`),
 				ConfigStateChecks: []statecheck.StateCheck{
 					stateCheckASGTerminationPolicyAWS(resourceName, clients, []string{"NewestInstance", "Default"}),
+					acctest.StateCheckMatch(t, before, capture, step2Patch),
 				},
 			},
 		},
@@ -129,21 +142,26 @@ func (c asgTerminationPolicyAWS) CheckState(ctx context.Context, req statecheck.
 	}
 }
 
-func testAccCheckASGTerminationPolicyDestroy(clients *awsclient.Clients) resource.TestCheckFunc {
+func testAccCheckASGTerminationPolicyDestroy(t *testing.T, clients *awsclient.Clients, capture func(context.Context) (acctest.Snapshot, error), before acctest.Snapshot) resource.TestCheckFunc {
 	return func(s *terraform.State) error {
+		ctx := context.Background()
 		for _, rs := range s.RootModule().Resources {
 			if rs.Type != "ebhelper_asg_termination_policy" {
 				continue
 			}
-			asg, err := acctest.GetASG(context.Background(), clients, rs.Primary.ID)
+			asg, err := acctest.GetASG(ctx, clients, rs.Primary.ID)
 			if err != nil {
 				return err
 			}
 			if asg == nil {
 				continue
 			}
-			if !reflect.DeepEqual(asg.TerminationPolicies, []string{"Default"}) {
-				return fmt.Errorf("ASG %q TerminationPolicies=%v after destroy, want [Default]", rs.Primary.ID, asg.TerminationPolicies)
+			if before != nil {
+				after, err := capture(ctx)
+				if err != nil {
+					return err
+				}
+				acctest.AssertMatch(t, before, after, nil)
 			}
 		}
 		return nil
