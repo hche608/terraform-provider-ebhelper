@@ -99,6 +99,14 @@ func TestDiscover_Success_SingleASG_SingleTG_SingleLB(t *testing.T) {
 			},
 		}, nil)
 
+	// DescribeListeners
+	mockELB.On("DescribeListeners", ctx, mock.AnythingOfType("*elasticloadbalancingv2.DescribeListenersInput"), mock.Anything).Return(
+		&elasticloadbalancingv2.DescribeListenersOutput{
+			Listeners: []elbtypes.Listener{
+				{ListenerArn: aws.String("arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:listener/app/awseb--AWSEB-abcdef123456/1234567890abcdef/1111111111111111")},
+			},
+		}, nil)
+
 	result, err := Discover(ctx, clients, "my-app", "my-app-env", 1*time.Second, 5*time.Second)
 
 	require.NoError(t, err)
@@ -109,6 +117,7 @@ func TestDiscover_Success_SingleASG_SingleTG_SingleLB(t *testing.T) {
 	assert.Len(t, result.LoadBalancerARNs, 1)
 	assert.Len(t, result.LoadBalancerDNS, 1)
 	assert.Equal(t, "internal-lb-123.ap-southeast-2.elb.amazonaws.com", result.LoadBalancerDNS[0])
+	assert.Equal(t, []string{"arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:listener/app/awseb--AWSEB-abcdef123456/1234567890abcdef/1111111111111111"}, result.ListenerARNs)
 	assert.Equal(t, []string{"i-0123456789abcdef0"}, result.InstanceIDs)
 	assert.Equal(t, "lt-0123456789abcdef0", result.LaunchTemplateID)
 
@@ -191,6 +200,14 @@ func TestDiscover_Success_MultipleTGs_SharedLB_Deduplication(t *testing.T) {
 		&elasticloadbalancingv2.DescribeLoadBalancersOutput{
 			LoadBalancers: []elbtypes.LoadBalancer{
 				{DNSName: aws.String("internal-shared-alb-123.ap-southeast-2.elb.amazonaws.com")},
+			},
+		}, nil)
+
+	mockELB.On("DescribeListeners", ctx, mock.AnythingOfType("*elasticloadbalancingv2.DescribeListenersInput"), mock.Anything).Return(
+		&elasticloadbalancingv2.DescribeListenersOutput{
+			Listeners: []elbtypes.Listener{
+				{ListenerArn: aws.String("arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:listener/app/my-shared-alb/abcdef1234567890/2222")},
+				{ListenerArn: aws.String("arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:listener/app/my-shared-alb/abcdef1234567890/1111")},
 			},
 		}, nil)
 
@@ -418,10 +435,13 @@ func TestDiscover_NoTargetGroups_ReturnsEmptyLists(t *testing.T) {
 	assert.Empty(t, result.TargetGroupNames)
 	assert.Empty(t, result.LoadBalancerARNs)
 	assert.Empty(t, result.LoadBalancerDNS)
+	assert.NotNil(t, result.ListenerARNs)
+	assert.Empty(t, result.ListenerARNs)
 
 	// ELB should not have been called
 	mockELB.AssertNotCalled(t, "DescribeTargetGroups")
 	mockELB.AssertNotCalled(t, "DescribeLoadBalancers")
+	mockELB.AssertNotCalled(t, "DescribeListeners")
 }
 
 func TestDiscover_DescribeLoadBalancersFailure_ReturnsError(t *testing.T) {
@@ -565,11 +585,79 @@ func TestDiscover_MultipleLoadBalancers_DeterministicOrder(t *testing.T) {
 				{LoadBalancerArn: aws.String(arnA), DNSName: aws.String("a.example.com")},
 			},
 		}, nil)
+	// Paginated + unsorted + duplicate listener ARNs across two LBs
+	mockELB.On("DescribeListeners", ctx, mock.MatchedBy(func(in *elasticloadbalancingv2.DescribeListenersInput) bool {
+		return aws.ToString(in.LoadBalancerArn) == arnA && in.Marker == nil
+	}), mock.Anything).Return(
+		&elasticloadbalancingv2.DescribeListenersOutput{
+			Listeners:  []elbtypes.Listener{{ListenerArn: aws.String("listener-z")}, {ListenerArn: aws.String("listener-dup")}},
+			NextMarker: aws.String("page-2"),
+		}, nil)
+	mockELB.On("DescribeListeners", ctx, mock.MatchedBy(func(in *elasticloadbalancingv2.DescribeListenersInput) bool {
+		return aws.ToString(in.LoadBalancerArn) == arnA && aws.ToString(in.Marker) == "page-2"
+	}), mock.Anything).Return(
+		&elasticloadbalancingv2.DescribeListenersOutput{
+			Listeners: []elbtypes.Listener{{ListenerArn: aws.String("listener-a")}},
+		}, nil)
+	mockELB.On("DescribeListeners", ctx, mock.MatchedBy(func(in *elasticloadbalancingv2.DescribeListenersInput) bool {
+		return aws.ToString(in.LoadBalancerArn) == arnB && in.Marker == nil
+	}), mock.Anything).Return(
+		&elasticloadbalancingv2.DescribeListenersOutput{
+			Listeners: []elbtypes.Listener{{ListenerArn: aws.String("listener-dup")}, {ListenerArn: aws.String("listener-b")}},
+		}, nil)
 
 	result, err := discoverOnce(ctx, clients, "my-app", "multi-lb-env")
 	require.NoError(t, err)
 	assert.Equal(t, []string{arnA, arnB}, result.LoadBalancerARNs)
 	assert.Equal(t, []string{"a.example.com", "b.example.com"}, result.LoadBalancerDNS)
+	assert.Equal(t, []string{"listener-a", "listener-b", "listener-dup", "listener-z"}, result.ListenerARNs)
+}
+
+func TestDiscover_DescribeListenersFailure_ReturnsError(t *testing.T) {
+	ctx := context.Background()
+	mockEB := new(mocks.MockEBClient)
+	mockASG := new(mocks.MockASGClient)
+	mockELB := new(mocks.MockELBClient)
+	clients := &awsclient.Clients{
+		ElasticBeanstalk: mockEB,
+		AutoScaling:      mockASG,
+		ELBv2:            mockELB,
+	}
+
+	mockEB.On("DescribeEnvironments", ctx, mock.AnythingOfType("*elasticbeanstalk.DescribeEnvironmentsInput"), mock.Anything).Return(
+		&elasticbeanstalk.DescribeEnvironmentsOutput{
+			Environments: []ebtypes.EnvironmentDescription{{EnvironmentId: aws.String("e-lerr")}},
+		}, nil)
+	mockEB.On("DescribeEnvironmentResources", ctx, mock.AnythingOfType("*elasticbeanstalk.DescribeEnvironmentResourcesInput"), mock.Anything).Return(
+		&elasticbeanstalk.DescribeEnvironmentResourcesOutput{
+			EnvironmentResources: &ebtypes.EnvironmentResourceDescription{
+				AutoScalingGroups: []ebtypes.AutoScalingGroup{{Name: aws.String("asg-1")}},
+			},
+		}, nil)
+	mockASG.On("DescribeAutoScalingGroups", ctx, mock.AnythingOfType("*autoscaling.DescribeAutoScalingGroupsInput"), mock.Anything).Return(
+		&autoscaling.DescribeAutoScalingGroupsOutput{
+			AutoScalingGroups: []asgtypes.AutoScalingGroup{{
+				AutoScalingGroupName: aws.String("asg-1"),
+				TargetGroupARNs:      []string{"tg-1"},
+			}},
+		}, nil)
+	mockELB.On("DescribeTargetGroups", ctx, mock.AnythingOfType("*elasticloadbalancingv2.DescribeTargetGroupsInput"), mock.Anything).Return(
+		&elasticloadbalancingv2.DescribeTargetGroupsOutput{
+			TargetGroups: []elbtypes.TargetGroup{{
+				TargetGroupName:  aws.String("tg-1"),
+				LoadBalancerArns: []string{"arn:lb/1"},
+			}},
+		}, nil)
+	mockELB.On("DescribeLoadBalancers", ctx, mock.AnythingOfType("*elasticloadbalancingv2.DescribeLoadBalancersInput"), mock.Anything).Return(
+		&elasticloadbalancingv2.DescribeLoadBalancersOutput{
+			LoadBalancers: []elbtypes.LoadBalancer{{LoadBalancerArn: aws.String("arn:lb/1"), DNSName: aws.String("lb.example.com")}},
+		}, nil)
+	mockELB.On("DescribeListeners", ctx, mock.AnythingOfType("*elasticloadbalancingv2.DescribeListenersInput"), mock.Anything).Return(
+		nil, fmt.Errorf("access denied"))
+
+	_, err := Discover(ctx, clients, "my-app", "listener-err-env", 1*time.Second, 2*time.Second)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "DescribeListeners failed")
 }
 
 func TestDiscoverOnce_ASGNotFoundInDescribeAutoScalingGroups(t *testing.T) {

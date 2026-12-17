@@ -96,6 +96,35 @@ func TestMatch_DottedALBKeys(t *testing.T) {
 	}))
 }
 
+func TestMatch_DottedTGKeys(t *testing.T) {
+	before := Snapshot{
+		"tg": map[string]any{
+			"TargetGroupName": "tf-acc-ebhelper-tg",
+			"Attributes": map[string]any{
+				"slow_start.duration_seconds":          "0",
+				"load_balancing.algorithm.type":        "round_robin",
+				"deregistration_delay.timeout_seconds": "300",
+			},
+		},
+	}
+
+	after := cloneSnapshot(before)
+	after["tg"].(map[string]any)["Attributes"].(map[string]any)["slow_start.duration_seconds"] = "30"
+
+	assert.True(t, Match(before, after, Patch{
+		Set(P("tg", "Attributes", "slow_start.duration_seconds"), "30"),
+	}))
+	assert.False(t, Match(before, after, Patch{
+		Set(P("tg", "Attributes", "slow_start.duration_seconds"), "60"),
+	}))
+
+	// Untouched attribute drift must return false.
+	after["tg"].(map[string]any)["Attributes"].(map[string]any)["load_balancing.algorithm.type"] = "least_outstanding_requests"
+	assert.False(t, Match(before, after, Patch{
+		Set(P("tg", "Attributes", "slow_start.duration_seconds"), "30"),
+	}))
+}
+
 func TestMatch_DeletedAndEmptyPatch(t *testing.T) {
 	withPolicy := Snapshot{
 		"asg": map[string]any{

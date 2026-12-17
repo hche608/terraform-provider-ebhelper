@@ -85,6 +85,13 @@ func TestUnitEnvironmentInfo_Create_Success(t *testing.T) {
 		}},
 	}, nil)
 
+	// DescribeListeners
+	mockELB.On("DescribeListeners", mock.Anything, mock.Anything, mock.Anything).Return(&elasticloadbalancingv2.DescribeListenersOutput{
+		Listeners: []elbtypes.Listener{{
+			ListenerArn: aws.String("arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:listener/app/lb/456/789"),
+		}},
+	}, nil)
+
 	tfresource.UnitTest(t, tfresource.TestCase{
 		ProtoV6ProviderFactories: providerFactories(mockEB, mockASG, mockELB),
 		Steps: []tfresource.TestStep{{
@@ -102,6 +109,7 @@ func TestUnitEnvironmentInfo_Create_Success(t *testing.T) {
 				tfresource.TestCheckResourceAttr("ebhelper_environment_info.test", "launch_template_id", "lt-abc123"),
 				tfresource.TestCheckResourceAttr("ebhelper_environment_info.test", "target_group_names.0", "my-tg"),
 				tfresource.TestCheckResourceAttr("ebhelper_environment_info.test", "load_balancer_dns_names.0", "internal-lb.ap-southeast-2.elb.amazonaws.com"),
+				tfresource.TestCheckResourceAttr("ebhelper_environment_info.test", "listener_arns.0", "arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:listener/app/lb/456/789"),
 				tfresource.TestCheckResourceAttr("ebhelper_environment_info.test", "instance_ids.0", "i-abc123"),
 			),
 		}},

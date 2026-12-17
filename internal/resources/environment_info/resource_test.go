@@ -34,6 +34,7 @@ func TestSchema_HasAllExpectedAttributes(t *testing.T) {
 		"all_asg_names",
 		"load_balancer_arns",
 		"load_balancer_dns_names",
+		"listener_arns",
 		"target_group_arns",
 		"target_group_names",
 		"instance_ids",
@@ -90,11 +91,13 @@ func TestMapResultToState_MapsAllFields(t *testing.T) {
 		TargetGroupNames: []string{"tg1"},
 		LoadBalancerARNs: []string{"arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:loadbalancer/app/lb/123"},
 		LoadBalancerDNS:  []string{"internal-lb.ap-southeast-2.elb.amazonaws.com"},
+		ListenerARNs:     []string{"arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:listener/app/lb/123/abc"},
 		InstanceIDs:      []string{"i-0123456789abcdef0"},
 		LaunchTemplateID: "lt-0123456789abcdef0",
 	}
 
-	state := mapResultToState(ctx, plan, result)
+	state, diags := mapResultToState(ctx, plan, result)
+	require.False(t, diags.HasError())
 
 	assert.Equal(t, "my-app", state.ApplicationName.ValueString())
 	assert.Equal(t, "my-env", state.EnvironmentName.ValueString())
@@ -113,6 +116,7 @@ func TestMapResultToState_MapsAllFields(t *testing.T) {
 	assert.False(t, state.TargetGroupNames.IsNull())
 	assert.False(t, state.LoadBalancerARNs.IsNull())
 	assert.False(t, state.LoadBalancerDNS.IsNull())
+	assert.False(t, state.ListenerARNs.IsNull())
 	assert.False(t, state.InstanceIDs.IsNull())
 }
 
@@ -138,11 +142,13 @@ func TestMapResultToState_WithEmptySlices(t *testing.T) {
 		TargetGroupNames: []string{},
 		LoadBalancerARNs: []string{},
 		LoadBalancerDNS:  []string{},
+		ListenerARNs:     []string{},
 		InstanceIDs:      []string{},
 		LaunchTemplateID: "",
 	}
 
-	state := mapResultToState(ctx, plan, result)
+	state, diags := mapResultToState(ctx, plan, result)
+	require.False(t, diags.HasError())
 
 	// Empty slices should produce empty (not null) lists
 	assert.False(t, state.AllASGNames.IsNull())
@@ -150,6 +156,7 @@ func TestMapResultToState_WithEmptySlices(t *testing.T) {
 	assert.False(t, state.TargetGroupNames.IsNull())
 	assert.False(t, state.LoadBalancerARNs.IsNull())
 	assert.False(t, state.LoadBalancerDNS.IsNull())
+	assert.False(t, state.ListenerARNs.IsNull())
 	assert.False(t, state.InstanceIDs.IsNull())
 
 	// Verify elements count is 0

@@ -57,9 +57,18 @@ resource "aws_autoscaling_schedule" "scale_up" {
 - `target_group_names` (List of String) Target group names.
 - `load_balancer_arns` (List of String) Load balancer ARNs (de-duplicated).
 - `load_balancer_dns_names` (List of String) Load balancer DNS names.
+- `listener_arns` (List of String) ARNs of listeners attached to the environment's load balancers.
 - `instance_ids` (List of String) EC2 instance IDs in the environment.
 - `endpoint_url` (String) Environment endpoint URL.
 - `platform_arn` (String) Platform ARN.
 - `health_status` (String) Environment health status.
 - `cname` (String) Environment CNAME.
 - `launch_template_id` (String) Launch template ID used by the ASG.
+
+## Import
+
+Import is supported using `<application_name>/<environment_name>`:
+
+```shell
+terraform import ebhelper_environment_info.app my-app/my-app-production
+```

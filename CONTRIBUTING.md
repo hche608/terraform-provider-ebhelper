@@ -15,7 +15,7 @@ Thank you for your interest in contributing! This document provides guidelines a
 
 ### Prerequisites
 
-- Go 1.22+ (or use [mise](https://mise.jdx.dev/) which manages the Go version automatically)
+- Go 1.26+ (or use [mise](https://mise.jdx.dev/) which manages the Go version automatically)
 - Terraform CLI (for manual testing)
 
 ### Building

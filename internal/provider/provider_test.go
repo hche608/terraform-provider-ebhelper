@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"regexp"
+	"slices"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -47,39 +48,37 @@ func TestSchema_AssumeRoleBlock(t *testing.T) {
 	require.NotNil(t, assumeRoleBlock)
 }
 
-func TestResources_ReturnsThreeFactories(t *testing.T) {
-	p := &EbhelperProvider{version: "test"}
-	resources := p.Resources(context.Background())
-
-	assert.Len(t, resources, 8, "expected 8 resource factories")
-
-	// Verify each factory returns a non-nil resource
-	for i, factory := range resources {
+func resourceTypeNames(t *testing.T, p provider.Provider) []string {
+	t.Helper()
+	factories := p.Resources(context.Background())
+	names := make([]string, 0, len(factories))
+	for i, factory := range factories {
 		r := factory()
-		assert.NotNil(t, r, "resource factory %d returned nil", i)
+		require.NotNil(t, r, "resource factory %d returned nil", i)
+		resp := &resource.MetadataResponse{}
+		r.Metadata(context.Background(), resource.MetadataRequest{ProviderTypeName: "ebhelper"}, resp)
+		names = append(names, resp.TypeName)
 	}
+	slices.Sort(names)
+	return names
 }
 
 func TestResources_TypeNames(t *testing.T) {
 	p := &EbhelperProvider{version: "test"}
-	resources := p.Resources(context.Background())
+	got := resourceTypeNames(t, p)
 
-	expectedTypes := map[string]bool{
-		"ebhelper_environment_info":                false,
-		"ebhelper_asg_health_check":                false,
-		"ebhelper_asg_instance_maintenance_policy": false,
+	expected := []string{
+		"ebhelper_alb_attributes",
+		"ebhelper_asg_default_cooldown",
+		"ebhelper_asg_default_instance_warmup",
+		"ebhelper_asg_health_check",
+		"ebhelper_asg_instance_maintenance_policy",
+		"ebhelper_asg_max_instance_lifetime",
+		"ebhelper_asg_termination_policy",
+		"ebhelper_environment_info",
+		"ebhelper_target_group_attributes",
 	}
-
-	for _, factory := range resources {
-		r := factory()
-		resp := &resource.MetadataResponse{}
-		r.Metadata(context.Background(), resource.MetadataRequest{ProviderTypeName: "ebhelper"}, resp)
-		expectedTypes[resp.TypeName] = true
-	}
-
-	for typeName, found := range expectedTypes {
-		assert.True(t, found, "expected resource type %q not found", typeName)
-	}
+	assert.Equal(t, expected, got)
 }
 
 func TestDataSources_ReturnsNil(t *testing.T) {
@@ -254,9 +253,9 @@ func TestTestProvider_Configure(t *testing.T) {
 func TestTestProvider_Resources(t *testing.T) {
 	clients := &awsclient.Clients{}
 	tp := NewTestProvider(clients)
+	realProvider := &EbhelperProvider{version: "test"}
 
-	resources := tp.Resources(context.Background())
-	assert.Len(t, resources, 8)
+	assert.Equal(t, resourceTypeNames(t, realProvider), resourceTypeNames(t, tp))
 }
 
 func TestTestProvider_DataSources(t *testing.T) {

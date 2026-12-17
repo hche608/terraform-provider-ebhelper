@@ -283,6 +283,43 @@ func (c environmentInfoAWSCheck) CheckState(ctx context.Context, req statecheck.
 		resp.Error = fmt.Errorf("load_balancer_dns_names mismatch: state=%v, aws=%v", gotLBDNS, wantLBDNS)
 		return
 	}
+
+	listenerSet := make(map[string]struct{})
+	for _, lbARN := range wantLBs {
+		var marker *string
+		for {
+			lOut, err := c.clients.ELBv2.DescribeListeners(ctx, &elasticloadbalancingv2.DescribeListenersInput{
+				LoadBalancerArn: aws.String(lbARN),
+				Marker:          marker,
+			})
+			if err != nil {
+				resp.Error = fmt.Errorf("failed to describe listeners for %q: %w", lbARN, err)
+				return
+			}
+			for _, l := range lOut.Listeners {
+				if arn := aws.ToString(l.ListenerArn); arn != "" {
+					listenerSet[arn] = struct{}{}
+				}
+			}
+			if lOut.NextMarker == nil || aws.ToString(lOut.NextMarker) == "" {
+				break
+			}
+			marker = lOut.NextMarker
+		}
+	}
+	wantListeners := make([]string, 0, len(listenerSet))
+	for arn := range listenerSet {
+		wantListeners = append(wantListeners, arn)
+	}
+	sort.Strings(wantListeners)
+	gotListeners := toStringSlice(r.AttributeValues["listener_arns"])
+	if gotListeners == nil {
+		gotListeners = []string{}
+	}
+	if !reflect.DeepEqual(gotListeners, wantListeners) {
+		resp.Error = fmt.Errorf("listener_arns mismatch: state=%v, aws=%v", gotListeners, wantListeners)
+		return
+	}
 }
 
 func toStringSlice(v any) []string {

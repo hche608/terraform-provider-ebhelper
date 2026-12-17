@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -134,6 +135,11 @@ func (r *Resource) Schema(_ context.Context, _ resource.SchemaRequest, resp *res
 				Computed:    true,
 				ElementType: types.StringType,
 			},
+			"listener_arns": schema.ListAttribute{
+				Description: "ARNs of listeners attached to the environment's load balancers.",
+				Computed:    true,
+				ElementType: types.StringType,
+			},
 
 			// Computed - Target Groups
 			"target_group_arns": schema.ListAttribute{
@@ -200,7 +206,11 @@ func (r *Resource) Create(ctx context.Context, req resource.CreateRequest, resp 
 	}
 
 	// Map discovery result to state
-	state := mapResultToState(ctx, plan, result)
+	state, diags := mapResultToState(ctx, plan, result)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
@@ -228,7 +238,11 @@ func (r *Resource) Read(ctx context.Context, req resource.ReadRequest, resp *res
 	}
 
 	// Update state with current values
-	newState := mapResultToState(ctx, state, result)
+	newState, diags := mapResultToState(ctx, state, result)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &newState)...)
 }
@@ -255,7 +269,11 @@ func (r *Resource) Update(ctx context.Context, req resource.UpdateRequest, resp 
 		return
 	}
 
-	state := mapResultToState(ctx, plan, result)
+	state, diags := mapResultToState(ctx, plan, result)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
@@ -282,7 +300,8 @@ func (r *Resource) ImportState(ctx context.Context, req resource.ImportStateRequ
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("polling_timeout"), int64(300))...)
 }
 
-func mapResultToState(ctx context.Context, plan EnvironmentInfoModel, result *DiscoveryResult) EnvironmentInfoModel {
+func mapResultToState(ctx context.Context, plan EnvironmentInfoModel, result *DiscoveryResult) (EnvironmentInfoModel, diag.Diagnostics) {
+	var diags diag.Diagnostics
 	state := EnvironmentInfoModel{
 		ApplicationName: plan.ApplicationName,
 		EnvironmentName: plan.EnvironmentName,
@@ -302,12 +321,21 @@ func mapResultToState(ctx context.Context, plan EnvironmentInfoModel, result *Di
 	}
 
 	// Convert string slices to types.List
-	state.AllASGNames, _ = types.ListValueFrom(ctx, types.StringType, result.AllASGNames)
-	state.LoadBalancerARNs, _ = types.ListValueFrom(ctx, types.StringType, result.LoadBalancerARNs)
-	state.LoadBalancerDNS, _ = types.ListValueFrom(ctx, types.StringType, result.LoadBalancerDNS)
-	state.TargetGroupARNs, _ = types.ListValueFrom(ctx, types.StringType, result.TargetGroupARNs)
-	state.TargetGroupNames, _ = types.ListValueFrom(ctx, types.StringType, result.TargetGroupNames)
-	state.InstanceIDs, _ = types.ListValueFrom(ctx, types.StringType, result.InstanceIDs)
+	var d diag.Diagnostics
+	state.AllASGNames, d = types.ListValueFrom(ctx, types.StringType, result.AllASGNames)
+	diags.Append(d...)
+	state.LoadBalancerARNs, d = types.ListValueFrom(ctx, types.StringType, result.LoadBalancerARNs)
+	diags.Append(d...)
+	state.LoadBalancerDNS, d = types.ListValueFrom(ctx, types.StringType, result.LoadBalancerDNS)
+	diags.Append(d...)
+	state.ListenerARNs, d = types.ListValueFrom(ctx, types.StringType, result.ListenerARNs)
+	diags.Append(d...)
+	state.TargetGroupARNs, d = types.ListValueFrom(ctx, types.StringType, result.TargetGroupARNs)
+	diags.Append(d...)
+	state.TargetGroupNames, d = types.ListValueFrom(ctx, types.StringType, result.TargetGroupNames)
+	diags.Append(d...)
+	state.InstanceIDs, d = types.ListValueFrom(ctx, types.StringType, result.InstanceIDs)
+	diags.Append(d...)
 
-	return state
+	return state, diags
 }

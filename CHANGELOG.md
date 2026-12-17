@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `ebhelper_environment_info`: expose `listener_arns` attribute discovered via `DescribeListeners`
+- `ebhelper_target_group_attributes`: manage target group attributes on EB-managed ALB/NLB target groups
+- `ImportState` support across all resources
+- Real AWS acceptance test suite (`TF_ACC=1`) with `Snapshot + Match` framework
+
+### Fixed
+
+- Resource audit fixes, unit tests, and documentation updates
+- CI and GoReleaser v2 release workflow fixes
+
 ## [0.1.0] - 2026-06-30
 
 ### Added
@@ -12,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ebhelper_environment_info` resource — discovers EB environment infrastructure (ASG, LB, target groups) during apply with configurable polling/retry
 - `ebhelper_asg_health_check` resource — manages health check type (EC2/ELB) and grace period on EB-managed ASGs with drift detection
 - `ebhelper_asg_instance_maintenance_policy` resource — manages instance maintenance policy (min/max healthy percentage) on EB-managed ASGs with drift detection
+- `ebhelper_asg_termination_policy` resource — manages termination policies on EB-managed ASGs
+- `ebhelper_asg_default_cooldown` resource — manages default cooldown period on EB-managed ASGs
+- `ebhelper_asg_max_instance_lifetime` resource — manages maximum instance lifetime on EB-managed ASGs
+- `ebhelper_asg_default_instance_warmup` resource — manages default instance warmup period on EB-managed ASGs
+- `ebhelper_alb_attributes` resource — manages selected ALB attributes on EB-created Application Load Balancers
 - Provider configuration with optional `region` and `assume_role` block for cross-account access
 - Handles multiple ASGs from immutable deployments (selects active ASG via EB API)
 - De-duplicates load balancer ARNs when multiple target groups point to the same ALB

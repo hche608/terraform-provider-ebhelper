@@ -319,6 +319,39 @@ func CaptureALBSnapshotTree(ctx context.Context, clients *awsclient.Clients, alb
 	return tree, nil
 }
 
+// CaptureTGSnapshotTree captures a full normalized Snapshot of a Target Group (metadata + Attributes map).
+func CaptureTGSnapshotTree(ctx context.Context, clients *awsclient.Clients, tgARN string) (Snapshot, error) {
+	tgOut, err := clients.ELBv2.DescribeTargetGroups(ctx, &elasticloadbalancingv2.DescribeTargetGroupsInput{
+		TargetGroupArns: []string{tgARN},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(tgOut.TargetGroups) == 0 {
+		return nil, nil
+	}
+	tree, err := ToNormalizedTree(tgOut.TargetGroups[0])
+	if err != nil {
+		return nil, err
+	}
+
+	sortSliceField(tree, "LoadBalancerArns", stringKey)
+
+	attrOut, err := clients.ELBv2.DescribeTargetGroupAttributes(ctx, &elasticloadbalancingv2.DescribeTargetGroupAttributesInput{
+		TargetGroupArn: aws.String(tgARN),
+	})
+	if err != nil {
+		return nil, err
+	}
+	attrs := make(map[string]any, len(attrOut.Attributes))
+	for _, a := range attrOut.Attributes {
+		attrs[aws.ToString(a.Key)] = aws.ToString(a.Value)
+	}
+	tree["Attributes"] = attrs
+
+	return tree, nil
+}
+
 // CaptureEBSnapshotTree captures a full normalized Snapshot of an Elastic Beanstalk
 // environment (Environment description, Resources, and sorted OptionSettings).
 func CaptureEBSnapshotTree(ctx context.Context, appName, envName string) (Snapshot, error) {
@@ -435,6 +468,23 @@ func CaptureEB(ctx context.Context, appName, envName string) (Snapshot, error) {
 		return nil, err
 	}
 	return Snapshot{"eb": map[string]any(ebTree)}, nil
+}
+
+// CaptureTGWithEB captures a composite Snapshot {"tg": ..., "eb": ...} (omitting "eb" if appName is empty).
+func CaptureTGWithEB(ctx context.Context, clients *awsclient.Clients, tgARN, appName, envName string) (Snapshot, error) {
+	tgTree, err := CaptureTGSnapshotTree(ctx, clients, tgARN)
+	if err != nil {
+		return nil, err
+	}
+	out := Snapshot{"tg": map[string]any(tgTree)}
+	if appName != "" && envName != "" {
+		ebTree, err := CaptureEBSnapshotTree(ctx, appName, envName)
+		if err != nil {
+			return nil, err
+		}
+		out["eb"] = map[string]any(ebTree)
+	}
+	return out, nil
 }
 
 // StateCheckMatch returns a statecheck.StateCheck that captures an after Snapshot

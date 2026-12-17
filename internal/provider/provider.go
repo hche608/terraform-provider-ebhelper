@@ -18,6 +18,7 @@ import (
 	"github.com/hche608/terraform-provider-ebhelper/internal/resources/asg_max_instance_lifetime"
 	"github.com/hche608/terraform-provider-ebhelper/internal/resources/asg_termination_policy"
 	"github.com/hche608/terraform-provider-ebhelper/internal/resources/environment_info"
+	"github.com/hche608/terraform-provider-ebhelper/internal/resources/target_group_attributes"
 )
 
 // Ensure EbhelperProvider satisfies various provider interfaces.
@@ -128,6 +129,7 @@ func (p *EbhelperProvider) Resources(_ context.Context) []func() resource.Resour
 		asg_max_instance_lifetime.NewResource,
 		asg_default_instance_warmup.NewResource,
 		alb_attributes.NewResource,
+		target_group_attributes.NewResource,
 	}
 }
 
