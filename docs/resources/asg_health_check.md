@@ -7,7 +7,7 @@ description: |-
 
 # ebhelper_asg_health_check
 
-Configures the health check type and grace period on an EB-managed Auto Scaling Group. On destroy, resets to EC2 health check with 300s grace period.
+Configures the health check type and grace period on an EB-managed Auto Scaling Group. On destroy, resets to `EC2` health check with 300s grace period (note: load-balanced EB environments default to `ELB` at creation).
 
 ## Example Usage
 

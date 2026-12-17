@@ -1,6 +1,7 @@
 package environment_info_test
 
 import (
+	"fmt"
 	"regexp"
 	"testing"
 
@@ -410,5 +411,90 @@ func TestAccEnvironmentInfo_Read_RemovesWhenGone(t *testing.T) {
 }`,
 			ExpectNonEmptyPlan: true, // Removed from state during read, needs recreation
 		}},
+	})
+}
+
+func TestAccEnvironmentInfo_Read_APIError_PreservesState(t *testing.T) {
+	mockEB := new(mocks.MockEBClient)
+	mockASG := new(mocks.MockASGClient)
+	mockELB := new(mocks.MockELBClient)
+
+	mockEB.On("DescribeEnvironments", mock.Anything, mock.Anything, mock.Anything).Return(&elasticbeanstalk.DescribeEnvironmentsOutput{
+		Environments: []ebtypes.EnvironmentDescription{{
+			EnvironmentId:   aws.String("e-test123"),
+			EnvironmentName: aws.String("my-env"),
+			ApplicationName: aws.String("my-app"),
+			HealthStatus:    ebtypes.EnvironmentHealthStatusOk,
+		}},
+	}, nil).Once()
+	mockEB.On("DescribeEnvironmentResources", mock.Anything, mock.Anything, mock.Anything).Return(&elasticbeanstalk.DescribeEnvironmentResourcesOutput{
+		EnvironmentResources: &ebtypes.EnvironmentResourceDescription{
+			AutoScalingGroups: []ebtypes.AutoScalingGroup{{Name: aws.String("asg-1")}},
+		},
+	}, nil).Once()
+	mockASG.On("DescribeAutoScalingGroups", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.DescribeAutoScalingGroupsOutput{
+		AutoScalingGroups: []asgtypes.AutoScalingGroup{{
+			AutoScalingGroupName: aws.String("asg-1"),
+			AutoScalingGroupARN:  aws.String("arn:asg"),
+		}},
+	}, nil).Once()
+
+	// Post-apply refresh hits AccessDenied — must error, not remove from state
+	mockEB.On("DescribeEnvironments", mock.Anything, mock.Anything, mock.Anything).Return(
+		nil, fmt.Errorf("AccessDeniedException: token expired"))
+
+	tfresource.UnitTest(t, tfresource.TestCase{
+		ProtoV6ProviderFactories: providerFactories(mockEB, mockASG, mockELB),
+		Steps: []tfresource.TestStep{{
+			Config: `resource "ebhelper_environment_info" "test" {
+  application_name = "my-app"
+  environment_name = "my-env"
+}`,
+			ExpectError: regexp.MustCompile(`Failed to refresh environment info`),
+		}},
+	})
+}
+
+func TestAccEnvironmentInfo_ImportState(t *testing.T) {
+	mockEB := new(mocks.MockEBClient)
+	mockASG := new(mocks.MockASGClient)
+	mockELB := new(mocks.MockELBClient)
+
+	mockEB.On("DescribeEnvironments", mock.Anything, mock.Anything, mock.Anything).Return(&elasticbeanstalk.DescribeEnvironmentsOutput{
+		Environments: []ebtypes.EnvironmentDescription{{
+			EnvironmentId:   aws.String("e-imp123"),
+			EnvironmentName: aws.String("my-env"),
+			ApplicationName: aws.String("my-app"),
+			HealthStatus:    ebtypes.EnvironmentHealthStatusOk,
+		}},
+	}, nil)
+	mockEB.On("DescribeEnvironmentResources", mock.Anything, mock.Anything, mock.Anything).Return(&elasticbeanstalk.DescribeEnvironmentResourcesOutput{
+		EnvironmentResources: &ebtypes.EnvironmentResourceDescription{
+			AutoScalingGroups: []ebtypes.AutoScalingGroup{{Name: aws.String("asg-imp")}},
+		},
+	}, nil)
+	mockASG.On("DescribeAutoScalingGroups", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.DescribeAutoScalingGroupsOutput{
+		AutoScalingGroups: []asgtypes.AutoScalingGroup{{
+			AutoScalingGroupName: aws.String("asg-imp"),
+			AutoScalingGroupARN:  aws.String("arn:asg-imp"),
+		}},
+	}, nil)
+
+	tfresource.UnitTest(t, tfresource.TestCase{
+		ProtoV6ProviderFactories: providerFactories(mockEB, mockASG, mockELB),
+		Steps: []tfresource.TestStep{
+			{
+				Config: `resource "ebhelper_environment_info" "test" {
+  application_name = "my-app"
+  environment_name = "my-env"
+}`,
+			},
+			{
+				ResourceName:      "ebhelper_environment_info.test",
+				ImportState:       true,
+				ImportStateId:     "my-app/my-env",
+				ImportStateVerify: true,
+			},
+		},
 	})
 }

@@ -11,6 +11,8 @@ Discovers AWS Elastic Beanstalk environment infrastructure (ASG, load balancer, 
 
 This resource does not create any infrastructure — it only discovers and exposes attributes for use by downstream resources.
 
+~> **Note:** During an Elastic Beanstalk immutable deployment, two ASGs exist temporarily and `ebhelper_environment_info` selects the first ASG returned by `DescribeEnvironmentResources`. Avoid running `terraform apply` mid-immutable-deployment.
+
 ## Example Usage
 
 ```terraform

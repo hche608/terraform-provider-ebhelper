@@ -9,7 +9,7 @@ description: |-
 
 Manages ALB attributes on an EB-created Application Load Balancer. This allows modifying ALB settings that are not exposed through EB option settings and cannot be managed via `aws_lb` (since EB owns the ALB).
 
-Only tracks attributes specified in configuration — AWS default attributes are not managed.
+Only tracks attributes specified in configuration — AWS default attributes are not managed. Removing a key from `attributes` (or destroying this resource) stops tracking it in Terraform state without resetting the attribute on the ALB.
 
 ## Example Usage
 
