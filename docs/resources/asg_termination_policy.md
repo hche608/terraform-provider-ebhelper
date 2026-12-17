@@ -29,3 +29,11 @@ resource "ebhelper_asg_termination_policy" "app" {
 ### Read-Only
 
 - `id` (String) Resource identifier (ASG name).
+
+## Import
+
+Import is supported using the Auto Scaling Group name:
+
+```shell
+terraform import ebhelper_asg_termination_policy.app awseb-e-xxxxxxxxxx-stack-AWSEBAutoScalingGroup-XXXXXXXXXXXX
+```

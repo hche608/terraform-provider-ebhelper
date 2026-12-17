@@ -29,3 +29,11 @@ resource "ebhelper_asg_default_instance_warmup" "app" {
 ### Read-Only
 
 - `id` (String) Resource identifier (ASG name).
+
+## Import
+
+Import is supported using the Auto Scaling Group name:
+
+```shell
+terraform import ebhelper_asg_default_instance_warmup.app awseb-e-xxxxxxxxxx-stack-AWSEBAutoScalingGroup-XXXXXXXXXXXX
+```

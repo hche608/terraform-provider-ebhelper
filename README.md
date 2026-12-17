@@ -17,14 +17,14 @@ When managing Elastic Beanstalk with Terraform, you hit two problems:
 This provider solves both:
 
 - `ebhelper_environment_info` — a managed resource that discovers EB infrastructure **during apply** with polling/retry, then exposes attributes downstream
-- `ebhelper_asg_*` / `ebhelper_alb_attributes` — **property patchers** that update specific ASG/ALB fields without taking ownership of the full EB-managed resource
+- `ebhelper_asg_*` / `ebhelper_alb_attributes` / `ebhelper_target_group_attributes` — **property patchers** that update specific ASG/ALB/Target Group fields without taking ownership of the full EB-managed resource
 
 For settings that already have native standalone resources (`aws_autoscaling_schedule`, `aws_autoscaling_policy`, etc.), just use the discovered `asg_name` directly — no need for this provider.
 
 ## Requirements
 
 - [Terraform](https://www.terraform.io/downloads.html) >= 1.0
-- [Go](https://golang.org/doc/install) >= 1.22 (for building from source)
+- [Go](https://golang.org/doc/install) >= 1.26 (for building from source)
 - AWS credentials configured (standard credential chain)
 
 ## Installation
@@ -132,6 +132,7 @@ Discovers Elastic Beanstalk environment infrastructure during `terraform apply`.
 | `target_group_names` | list(string) | Target group names |
 | `load_balancer_arns` | list(string) | Load balancer ARNs (de-duplicated) |
 | `load_balancer_dns_names` | list(string) | Load balancer DNS names |
+| `listener_arns` | list(string) | Listener ARNs attached to the load balancers |
 | `instance_ids` | list(string) | EC2 instance IDs in the environment |
 | `environment_id` | string | EB environment ID (e-xxxxxxxxxx) |
 | `endpoint_url` | string | Environment endpoint URL |
@@ -219,6 +220,17 @@ Manages selected ALB attributes on an EB-created Application Load Balancer (only
 | `load_balancer_arn` | string | yes | — | ALB ARN (ForceNew) |
 | `attributes` | map(string) | yes | — | Map of ALB attribute key-value pairs |
 
+---
+
+### ebhelper_target_group_attributes
+
+Manages selected Target Group attributes on an EB-created ALB or NLB Target Group (only tracks attributes specified in configuration).
+
+| Name | Type | Required | Default | Description |
+|------|------|----------|---------|-------------|
+| `target_group_arn` | string | yes | — | Target Group ARN (ForceNew) |
+| `attributes` | map(string) | yes | — | Map of Target Group attribute key-value pairs |
+
 ## How It Works
 
 ```
@@ -265,7 +277,8 @@ make testacc
 │       ├── asg_default_cooldown/            # Default cooldown patcher
 │       ├── asg_max_instance_lifetime/       # Max instance lifetime patcher
 │       ├── asg_default_instance_warmup/     # Default instance warmup patcher
-│       └── alb_attributes/                  # ALB attributes patcher
+│       ├── alb_attributes/                  # ALB attributes patcher
+│       └── target_group_attributes/         # Target group attributes patcher
 ├── examples/            # Example Terraform configurations
 ├── cmd/debug/           # CLI tool for testing discovery locally
 ├── main.go

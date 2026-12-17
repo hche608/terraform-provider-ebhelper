@@ -32,6 +32,7 @@ type EnvironmentInfoModel struct {
 	// Computed - Load Balancer
 	LoadBalancerARNs types.List `tfsdk:"load_balancer_arns"`
 	LoadBalancerDNS  types.List `tfsdk:"load_balancer_dns_names"`
+	ListenerARNs     types.List `tfsdk:"listener_arns"`
 
 	// Computed - Target Groups
 	TargetGroupARNs  types.List `tfsdk:"target_group_arns"`

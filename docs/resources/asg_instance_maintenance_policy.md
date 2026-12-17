@@ -34,3 +34,11 @@ resource "ebhelper_asg_instance_maintenance_policy" "app" {
 ### Read-Only
 
 - `id` (String) Resource identifier (ASG name).
+
+## Import
+
+Import is supported using the Auto Scaling Group name:
+
+```shell
+terraform import ebhelper_asg_instance_maintenance_policy.app awseb-e-xxxxxxxxxx-stack-AWSEBAutoScalingGroup-XXXXXXXXXXXX
+```

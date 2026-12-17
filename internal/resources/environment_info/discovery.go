@@ -40,6 +40,7 @@ type DiscoveryResult struct {
 	// Load Balancers
 	LoadBalancerARNs []string
 	LoadBalancerDNS  []string
+	ListenerARNs     []string
 
 	// Instances
 	InstanceIDs      []string
@@ -222,6 +223,34 @@ func discoverOnce(ctx context.Context, clients *awsclient.Clients, appName, envN
 					result.LoadBalancerDNS = append(result.LoadBalancerDNS, aws.ToString(lb.DNSName))
 				}
 			}
+
+			// Step 6: Get listener ARNs for each LB (sorted ARN order, paginated, deduplicated)
+			listenerSet := make(map[string]struct{})
+			for _, lbARN := range result.LoadBalancerARNs {
+				var marker *string
+				for {
+					lOut, err := clients.ELBv2.DescribeListeners(ctx, &elasticloadbalancingv2.DescribeListenersInput{
+						LoadBalancerArn: aws.String(lbARN),
+						Marker:          marker,
+					})
+					if err != nil {
+						return nil, fmt.Errorf("DescribeListeners failed for %q: %w", lbARN, err)
+					}
+					for _, l := range lOut.Listeners {
+						if arn := aws.ToString(l.ListenerArn); arn != "" {
+							listenerSet[arn] = struct{}{}
+						}
+					}
+					if lOut.NextMarker == nil || aws.ToString(lOut.NextMarker) == "" {
+						break
+					}
+					marker = lOut.NextMarker
+				}
+			}
+			for arn := range listenerSet {
+				result.ListenerARNs = append(result.ListenerARNs, arn)
+			}
+			slices.Sort(result.ListenerARNs)
 		}
 	}
 
@@ -240,6 +269,9 @@ func discoverOnce(ctx context.Context, clients *awsclient.Clients, appName, envN
 	}
 	if result.LoadBalancerDNS == nil {
 		result.LoadBalancerDNS = []string{}
+	}
+	if result.ListenerARNs == nil {
+		result.ListenerARNs = []string{}
 	}
 	if result.InstanceIDs == nil {
 		result.InstanceIDs = []string{}

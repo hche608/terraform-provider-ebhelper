@@ -29,6 +29,11 @@ func init() {
 		Name: "ebhelper_temp_alb",
 		F:    sweepTempALBs,
 	})
+	resource.AddTestSweepers("ebhelper_temp_tg", &resource.Sweeper{
+		Name:         "ebhelper_temp_tg",
+		Dependencies: []string{"ebhelper_temp_alb"},
+		F:            sweepTempTargetGroups,
+	})
 	resource.AddTestSweepers("ebhelper_temp_sg", &resource.Sweeper{
 		Name:         "ebhelper_temp_sg",
 		Dependencies: []string{"ebhelper_temp_alb"},
@@ -108,6 +113,40 @@ func sweepTempALBs(region string) error {
 	if deleted {
 		// Allow ENI detachment before sweeping attached security groups.
 		time.Sleep(15 * time.Second)
+	}
+
+	return nil
+}
+
+func sweepTempTargetGroups(region string) error {
+	if region == "" {
+		region = Region()
+	}
+	ctx := context.Background()
+	cfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(region))
+	if err != nil {
+		return fmt.Errorf("loading AWS config for region %q: %w", region, err)
+	}
+	elb := elasticloadbalancingv2.NewFromConfig(cfg)
+
+	p := elasticloadbalancingv2.NewDescribeTargetGroupsPaginator(elb, &elasticloadbalancingv2.DescribeTargetGroupsInput{})
+	for p.HasMorePages() {
+		page, err := p.NextPage(ctx)
+		if err != nil {
+			return fmt.Errorf("describing target groups: %w", err)
+		}
+		for _, tg := range page.TargetGroups {
+			name := aws.ToString(tg.TargetGroupName)
+			if !strings.HasPrefix(name, EphemeralPrefix) {
+				continue
+			}
+			log.Printf("[INFO] Sweeping temporary Target Group %q (%s)", name, aws.ToString(tg.TargetGroupArn))
+			if _, err := elb.DeleteTargetGroup(ctx, &elasticloadbalancingv2.DeleteTargetGroupInput{
+				TargetGroupArn: tg.TargetGroupArn,
+			}); err != nil {
+				log.Printf("[WARN] Failed to delete temporary Target Group %q: %v", name, err)
+			}
+		}
 	}
 
 	return nil

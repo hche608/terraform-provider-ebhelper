@@ -36,3 +36,11 @@ resource "ebhelper_alb_attributes" "app" {
 ### Read-Only
 
 - `id` (String) Resource identifier (load balancer ARN).
+
+## Import
+
+Import is supported using the load balancer ARN:
+
+```shell
+terraform import ebhelper_alb_attributes.app arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:loadbalancer/app/my-alb/1234567890abcdef
+```
