@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `ebhelper_environment_info`: expose `listener_arns` attribute discovered via `DescribeListeners`
 - `ebhelper_target_group_attributes`: manage target group attributes on EB-managed ALB/NLB target groups
+- `ebhelper_listener_attributes`: manage ALPN policy and mutual authentication (mTLS) on EB-managed ELBv2 listeners
 - `ImportState` support across all resources
 - Real AWS acceptance test suite (`TF_ACC=1`) with `Snapshot + Match` framework
 

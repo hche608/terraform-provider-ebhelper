@@ -39,6 +39,11 @@ func init() {
 		Dependencies: []string{"ebhelper_temp_alb"},
 		F:            sweepTempSecurityGroups,
 	})
+	resource.AddTestSweepers("ebhelper_temp_trust_store", &resource.Sweeper{
+		Name:         "ebhelper_temp_trust_store",
+		Dependencies: []string{"ebhelper_temp_alb"},
+		F:            sweepTempTrustStores,
+	})
 }
 
 func sweepEphemeralEBApplications(region string) error {
@@ -178,6 +183,40 @@ func sweepTempSecurityGroups(region string) error {
 				GroupId: sg.GroupId,
 			}); err != nil {
 				log.Printf("[WARN] Failed to delete temporary security group %q: %v", name, err)
+			}
+		}
+	}
+
+	return nil
+}
+
+func sweepTempTrustStores(region string) error {
+	if region == "" {
+		region = Region()
+	}
+	ctx := context.Background()
+	cfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(region))
+	if err != nil {
+		return fmt.Errorf("loading AWS config for region %q: %w", region, err)
+	}
+	elb := elasticloadbalancingv2.NewFromConfig(cfg)
+
+	p := elasticloadbalancingv2.NewDescribeTrustStoresPaginator(elb, &elasticloadbalancingv2.DescribeTrustStoresInput{})
+	for p.HasMorePages() {
+		page, err := p.NextPage(ctx)
+		if err != nil {
+			return fmt.Errorf("describing trust stores: %w", err)
+		}
+		for _, ts := range page.TrustStores {
+			name := aws.ToString(ts.Name)
+			if !strings.HasPrefix(name, EphemeralPrefix) {
+				continue
+			}
+			log.Printf("[INFO] Sweeping temporary Trust Store %q (%s)", name, aws.ToString(ts.TrustStoreArn))
+			if _, err := elb.DeleteTrustStore(ctx, &elasticloadbalancingv2.DeleteTrustStoreInput{
+				TrustStoreArn: ts.TrustStoreArn,
+			}); err != nil {
+				log.Printf("[WARN] Failed to delete temporary Trust Store %q: %v", name, err)
 			}
 		}
 	}

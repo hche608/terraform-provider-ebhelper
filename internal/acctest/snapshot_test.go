@@ -150,3 +150,56 @@ func TestMatch_DeletedAndEmptyPatch(t *testing.T) {
 	assert.True(t, Match(withoutPolicy, cloneSnapshot(withoutPolicy), nil))
 	assert.False(t, Match(withPolicy, withoutPolicy, nil))
 }
+
+func TestMatch_ListenerAttributesAndNonClobber(t *testing.T) {
+	before := Snapshot{
+		"listener": map[string]any{
+			"ListenerArn": "arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:listener/app/alb/1/2",
+			"Port":        float64(443),
+			"Protocol":    "HTTPS",
+			"SslPolicy":   "ELBSecurityPolicy-TLS13-1-2-2021-06",
+			"AlpnPolicy":  []any{"None"},
+			"Certificates": []any{
+				map[string]any{"CertificateArn": "arn:aws:acm:ap-southeast-2:123456789012:certificate/abc"},
+			},
+			"DefaultActions": []any{
+				map[string]any{"Type": "forward", "TargetGroupArn": "arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:targetgroup/tg/1"},
+			},
+			"MutualAuthentication": map[string]any{
+				"Mode": "off",
+			},
+		},
+	}
+
+	after := cloneSnapshot(before)
+	after["listener"].(map[string]any)["AlpnPolicy"] = []any{"HTTP2Preferred"}
+	after["listener"].(map[string]any)["MutualAuthentication"] = map[string]any{
+		"Mode":                          "verify",
+		"TrustStoreArn":                 "arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:truststore/ts/1",
+		"AdvertiseTrustStoreCaNames":    "on",
+		"IgnoreClientCertificateExpiry": true,
+	}
+
+	patch := Patch{
+		Set(P("listener", "AlpnPolicy"), []string{"HTTP2Preferred"}),
+		Set(P("listener", "MutualAuthentication", "Mode"), "verify"),
+		Set(P("listener", "MutualAuthentication", "TrustStoreArn"), "arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:truststore/ts/1"),
+		Set(P("listener", "MutualAuthentication", "AdvertiseTrustStoreCaNames"), "on"),
+		Set(P("listener", "MutualAuthentication", "IgnoreClientCertificateExpiry"), true),
+	}
+	assert.True(t, Match(before, after, patch))
+
+	// Certificates drift must return false.
+	afterCertDrift := cloneSnapshot(after)
+	afterCertDrift["listener"].(map[string]any)["Certificates"] = []any{
+		map[string]any{"CertificateArn": "arn:aws:acm:ap-southeast-2:123456789012:certificate/other"},
+	}
+	assert.False(t, Match(before, afterCertDrift, patch))
+
+	// DefaultActions drift must return false.
+	afterActionDrift := cloneSnapshot(after)
+	afterActionDrift["listener"].(map[string]any)["DefaultActions"] = []any{
+		map[string]any{"Type": "fixed-response"},
+	}
+	assert.False(t, Match(before, afterActionDrift, patch))
+}

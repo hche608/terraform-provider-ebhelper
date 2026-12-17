@@ -153,6 +153,14 @@ func (m *MockELBClient) DescribeListeners(ctx context.Context, params *elasticlo
 	return args.Get(0).(*elasticloadbalancingv2.DescribeListenersOutput), args.Error(1)
 }
 
+func (m *MockELBClient) ModifyListener(ctx context.Context, params *elasticloadbalancingv2.ModifyListenerInput, optFns ...func(*elasticloadbalancingv2.Options)) (*elasticloadbalancingv2.ModifyListenerOutput, error) {
+	args := m.Called(ctx, params, optFns)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*elasticloadbalancingv2.ModifyListenerOutput), args.Error(1)
+}
+
 func (m *MockELBClient) DescribeTargetGroupAttributes(ctx context.Context, params *elasticloadbalancingv2.DescribeTargetGroupAttributesInput, optFns ...func(*elasticloadbalancingv2.Options)) (*elasticloadbalancingv2.DescribeTargetGroupAttributesOutput, error) {
 	args := m.Called(ctx, params, optFns)
 	if args.Get(0) == nil {
