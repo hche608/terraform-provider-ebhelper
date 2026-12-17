@@ -1,11 +1,11 @@
 ---
-page_title: "ebhelper_asg_health_check Resource"
+page_title: "ebhelper_asg_health_check Resource - ebhelper"
 subcategory: ""
 description: |-
-  Configures the health check type and grace period on an EB-managed ASG.
+    Configures the health check type and grace period on an EB-managed Auto Scaling Group.
 ---
 
-# ebhelper_asg_health_check
+# ebhelper_asg_health_check (Resource)
 
 Configures the health check type and grace period on an EB-managed Auto Scaling Group. On destroy, resets to `EC2` health check with 300s grace period (note: load-balanced EB environments default to `ELB` at creation).
 
@@ -24,12 +24,12 @@ resource "ebhelper_asg_health_check" "app" {
 
 ### Required
 
-- `asg_name` (String) Name of the Auto Scaling Group. Changing this forces a new resource.
-- `health_check_type` (String) Health check type: `EC2` or `ELB`.
+- `asg_name` (String) Name of the Auto Scaling Group to configure.
+- `health_check_type` (String) Health check type: EC2 or ELB.
 
 ### Optional
 
-- `health_check_grace_period` (Number) Health check grace period in seconds. Default: `300`.
+- `health_check_grace_period` (Number) Health check grace period in seconds. Default: 300.
 
 ### Read-Only
 

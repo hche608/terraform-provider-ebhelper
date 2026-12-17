@@ -1,0 +1,28 @@
+---
+page_title: "{{ .Name }} {{ .Type }} - {{ .ProviderName }}"
+subcategory: ""
+description: |-
+  {{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{ .Name }} ({{ .Type }})
+
+{{ .Description | trimspace }} This resource does not take lifecycle ownership of the listener or clobber EB-managed certificates, SSL policies, or default actions.
+
+On destroy, only the attributes managed by this resource are reset to AWS defaults (`alpn_policy = "None"`, `mutual_authentication.mode = "off"`).
+
+{{ if .HasExample -}}
+## Example Usage
+
+{{ tffile .ExampleFile }}
+{{- end }}
+
+{{ .SchemaMarkdown | trimspace }}
+
+{{ if .HasImport -}}
+## Import
+
+Import is supported using the Listener ARN:
+
+{{ codefile "shell" .ImportFile }}
+{{- end }}

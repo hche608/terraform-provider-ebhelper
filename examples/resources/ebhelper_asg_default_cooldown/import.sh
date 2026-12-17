@@ -1,0 +1,1 @@
+terraform import ebhelper_asg_default_cooldown.app awseb-e-xxxxxxxxxx-stack-AWSEBAutoScalingGroup-XXXXXXXXXXXX

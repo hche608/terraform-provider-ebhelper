@@ -1,13 +1,13 @@
 ---
-page_title: "ebhelper_alb_attributes Resource"
+page_title: "ebhelper_alb_attributes Resource - ebhelper"
 subcategory: ""
 description: |-
-  Manages ALB attributes on an EB-created load balancer.
+    Configures attributes on an ALB managed by Elastic Beanstalk.
 ---
 
-# ebhelper_alb_attributes
+# ebhelper_alb_attributes (Resource)
 
-Manages ALB attributes on an EB-created Application Load Balancer. This allows modifying ALB settings that are not exposed through EB option settings and cannot be managed via `aws_lb` (since EB owns the ALB).
+Configures attributes on an ALB managed by Elastic Beanstalk.
 
 Only tracks attributes specified in configuration — AWS default attributes are not managed. Removing a key from `attributes` (or destroying this resource) stops tracking it in Terraform state without resetting the attribute on the ALB.
 
@@ -18,9 +18,9 @@ resource "ebhelper_alb_attributes" "app" {
   load_balancer_arn = ebhelper_environment_info.app.load_balancer_arns[0]
 
   attributes = {
-    "routing.http.xff_client_port.enabled"                       = "true"
-    "dns_record.client_routing_policy"                           = "any_availability_zone"
-    "routing.http.x_amzn_tls_version_and_cipher_suite.enabled"   = "true"
+    "routing.http.xff_client_port.enabled"                     = "true"
+    "dns_record.client_routing_policy"                         = "any_availability_zone"
+    "routing.http.x_amzn_tls_version_and_cipher_suite.enabled" = "true"
   }
 }
 ```
@@ -30,8 +30,8 @@ resource "ebhelper_alb_attributes" "app" {
 
 ### Required
 
-- `load_balancer_arn` (String) ARN of the Application Load Balancer. Changing this forces a new resource.
 - `attributes` (Map of String) Map of ALB attribute key-value pairs to set.
+- `load_balancer_arn` (String) ARN of the Application Load Balancer to configure.
 
 ### Read-Only
 

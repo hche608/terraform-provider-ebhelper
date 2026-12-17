@@ -10,10 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `ebhelper_environment_info`: expose `listener_arns` attribute discovered via `DescribeListeners`
+- `ebhelper_asg_metrics_collection`: manage CloudWatch metrics collection on EB-managed ASGs
+- `ebhelper_asg_suspended_processes`: suspend/resume specific scaling processes on EB-managed ASGs
+- `ebhelper_asg_warm_pool`: manage warm pool configuration on EB-managed ASGs
+- `ebhelper_asg_instance_protection`: manage `NewInstancesProtectedFromScaleIn` on EB-managed ASGs
+- `ebhelper_asg_availability_zone_distribution`: manage AZ capacity distribution strategy on EB-managed ASGs
+- `ebhelper_asg_capacity_reservation_specification`: manage EC2 Capacity Reservation preferences and targets on EB-managed ASGs
 - `ebhelper_target_group_attributes`: manage target group attributes on EB-managed ALB/NLB target groups
 - `ebhelper_listener_attributes`: manage ALPN policy and mutual authentication (mTLS) on EB-managed ELBv2 listeners
 - `ImportState` support across all resources
 - Real AWS acceptance test suite (`TF_ACC=1`) with `Snapshot + Match` framework
+- Automated Terraform Registry documentation generation and validation via `tfplugindocs` (`go generate ./...`, `examples/`, `templates/`, and CI drift check)
 
 ### Fixed
 

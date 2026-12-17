@@ -108,6 +108,27 @@ resource "aws_autoscaling_schedule" "scale_up" {
 
 ## Resources
 
+The provider exposes **16 resources** (1 deferred discovery resource and 15 non-owning attribute patchers):
+
+| Resource | Purpose | Docs |
+|----------|---------|------|
+| `ebhelper_environment_info` | Deferred EB infrastructure discovery during apply | [docs](docs/resources/environment_info.md) |
+| `ebhelper_asg_health_check` | ASG health check type and grace period | [docs](docs/resources/asg_health_check.md) |
+| `ebhelper_asg_instance_maintenance_policy` | ASG instance maintenance policy (min/max healthy %) | [docs](docs/resources/asg_instance_maintenance_policy.md) |
+| `ebhelper_asg_termination_policy` | ASG termination policies | [docs](docs/resources/asg_termination_policy.md) |
+| `ebhelper_asg_default_cooldown` | ASG default cooldown period | [docs](docs/resources/asg_default_cooldown.md) |
+| `ebhelper_asg_max_instance_lifetime` | ASG maximum instance lifetime | [docs](docs/resources/asg_max_instance_lifetime.md) |
+| `ebhelper_asg_default_instance_warmup` | ASG default instance warmup period | [docs](docs/resources/asg_default_instance_warmup.md) |
+| `ebhelper_asg_metrics_collection` | ASG CloudWatch metrics collection | [docs](docs/resources/asg_metrics_collection.md) |
+| `ebhelper_asg_suspended_processes` | ASG suspended scaling processes | [docs](docs/resources/asg_suspended_processes.md) |
+| `ebhelper_asg_warm_pool` | ASG warm pool configuration | [docs](docs/resources/asg_warm_pool.md) |
+| `ebhelper_asg_instance_protection` | ASG new-instance scale-in protection | [docs](docs/resources/asg_instance_protection.md) |
+| `ebhelper_asg_availability_zone_distribution` | ASG AZ capacity distribution strategy | [docs](docs/resources/asg_availability_zone_distribution.md) |
+| `ebhelper_asg_capacity_reservation_specification` | ASG EC2 Capacity Reservation preference and targets | [docs](docs/resources/asg_capacity_reservation_specification.md) |
+| `ebhelper_alb_attributes` | ALB attributes on EB-managed load balancers | [docs](docs/resources/alb_attributes.md) |
+| `ebhelper_target_group_attributes` | Target Group attributes on EB-managed ALB/NLB target groups | [docs](docs/resources/target_group_attributes.md) |
+| `ebhelper_listener_attributes` | ALPN policy and mTLS on EB-managed ELBv2 listeners | [docs](docs/resources/listener_attributes.md) |
+
 ### ebhelper_environment_info
 
 Discovers Elastic Beanstalk environment infrastructure during `terraform apply`. Acts as a deferred data source that resolves after the EB environment exists.
@@ -345,33 +366,41 @@ make install
 
 # Run acceptance tests (requires AWS credentials)
 make testacc
+
+# Generate and validate Terraform Registry documentation
+make docs
+make docs-validate
 ```
 
 ### Project Structure
 
 ```
 ├── internal/
+│   ├── acctest/         # Acceptance test helpers and Snapshot + Match framework
 │   ├── awsclient/       # AWS client interfaces and factory
 │   ├── mocks/           # testify/mock implementations
-│   ├── provider/        # Provider definition and test helper
+│   ├── provider/        # Provider definition and resource registration
+│   ├── testdata/        # Captured AWS API JSON fixtures
 │   └── resources/
-│       ├── environment_info/                # Discovery resource
-│       ├── asg_health_check/                # Health check patcher
-│       ├── asg_instance_maintenance_policy/ # Maintenance policy patcher
-│       ├── asg_termination_policy/          # Termination policy patcher
-│       ├── asg_default_cooldown/            # Default cooldown patcher
-│       ├── asg_max_instance_lifetime/       # Max instance lifetime patcher
-│       ├── asg_default_instance_warmup/     # Default instance warmup patcher
-│       ├── asg_metrics_collection/          # Metrics collection patcher
-│       ├── asg_suspended_processes/         # Suspended processes patcher
-│       ├── asg_warm_pool/                   # Warm pool patcher
-│       ├── asg_instance_protection/         # Instance protection patcher
-│       ├── asg_availability_zone_distribution/ # AZ distribution patcher
+│       ├── environment_info/                       # Discovery resource
+│       ├── asg_health_check/                       # Health check patcher
+│       ├── asg_instance_maintenance_policy/        # Maintenance policy patcher
+│       ├── asg_termination_policy/                 # Termination policy patcher
+│       ├── asg_default_cooldown/                   # Default cooldown patcher
+│       ├── asg_max_instance_lifetime/              # Max instance lifetime patcher
+│       ├── asg_default_instance_warmup/            # Default instance warmup patcher
+│       ├── asg_metrics_collection/                 # Metrics collection patcher
+│       ├── asg_suspended_processes/                # Suspended processes patcher
+│       ├── asg_warm_pool/                          # Warm pool patcher
+│       ├── asg_instance_protection/                # Instance protection patcher
+│       ├── asg_availability_zone_distribution/     # AZ distribution patcher
 │       ├── asg_capacity_reservation_specification/ # Capacity reservation patcher
-│       ├── alb_attributes/                  # ALB attributes patcher
-│       ├── target_group_attributes/         # Target group attributes patcher
-│       └── listener_attributes/             # Listener ALPN & mTLS patcher
-├── examples/            # Example Terraform configurations
+│       ├── alb_attributes/                         # ALB attributes patcher
+│       ├── target_group_attributes/                # Target group attributes patcher
+│       └── listener_attributes/                    # Listener ALPN & mTLS patcher
+├── docs/                # Generated Terraform Registry documentation
+├── templates/           # tfplugindocs templates
+├── examples/            # Provider, resource, and local-test HCL examples
 ├── cmd/debug/           # CLI tool for testing discovery locally
 ├── main.go
 └── GNUmakefile

@@ -1,15 +1,15 @@
 ---
-page_title: "ebhelper_environment_info Resource"
+page_title: "ebhelper_environment_info Resource - ebhelper"
 subcategory: ""
 description: |-
-  Discovers AWS Elastic Beanstalk environment infrastructure during apply.
+    Discovers AWS Elastic Beanstalk environment infrastructure (ASG, load balancer, target groups) during apply. Acts as a deferred data source that resolves after the EB environment is created.
 ---
 
-# ebhelper_environment_info
+# ebhelper_environment_info (Resource)
 
-Discovers AWS Elastic Beanstalk environment infrastructure (ASG, load balancer, target groups) during `terraform apply`. Acts as a deferred data source that resolves after the EB environment is created.
+Discovers AWS Elastic Beanstalk environment infrastructure (ASG, load balancer, target groups) during apply. Acts as a deferred data source that resolves after the EB environment is created.
 
-This resource does not create any infrastructure — it only discovers and exposes attributes for use by downstream resources.
+This resource acts as a deferred data source that resolves after the EB environment is created. It does not create any infrastructure — it only discovers and exposes attributes for use by downstream resources.
 
 ~> **Note:** During an Elastic Beanstalk immutable deployment, two ASGs exist temporarily and `ebhelper_environment_info` selects the first ASG returned by `DescribeEnvironmentResources`. Avoid running `terraform apply` mid-immutable-deployment.
 
@@ -43,27 +43,27 @@ resource "aws_autoscaling_schedule" "scale_up" {
 
 ### Optional
 
-- `polling_interval` (Number) Seconds between discovery retry attempts. Default: `10`.
-- `polling_timeout` (Number) Maximum seconds to wait for resource discovery. Default: `300`.
+- `polling_interval` (Number) Seconds between discovery retry attempts. Default: 10.
+- `polling_timeout` (Number) Maximum seconds to wait for resource discovery. Default: 300.
 
 ### Read-Only
 
-- `id` (String) Resource identifier (environment ID).
-- `environment_id` (String) Elastic Beanstalk environment ID (e-xxxxxxxxxx).
-- `asg_name` (String) Name of the active Auto Scaling Group.
+- `all_asg_names` (List of String) Names of all ASGs associated with the environment (for debugging during immutable deployments).
 - `asg_arn` (String) ARN of the active Auto Scaling Group.
-- `all_asg_names` (List of String) All ASGs associated with the environment.
-- `target_group_arns` (List of String) Target group ARNs attached to the ASG.
-- `target_group_names` (List of String) Target group names.
-- `load_balancer_arns` (List of String) Load balancer ARNs (de-duplicated).
-- `load_balancer_dns_names` (List of String) Load balancer DNS names.
+- `asg_name` (String) Name of the active Auto Scaling Group.
+- `cname` (String) CNAME of the environment.
+- `endpoint_url` (String) Environment endpoint URL (load balancer DNS).
+- `environment_id` (String) Elastic Beanstalk environment ID (e-xxxxxxxxxx).
+- `health_status` (String) Current health status of the environment.
+- `id` (String) Resource identifier (environment ID).
+- `instance_ids` (List of String) IDs of EC2 instances in the environment.
+- `launch_template_id` (String) ID of the launch template used by the ASG.
 - `listener_arns` (List of String) ARNs of listeners attached to the environment's load balancers.
-- `instance_ids` (List of String) EC2 instance IDs in the environment.
-- `endpoint_url` (String) Environment endpoint URL.
-- `platform_arn` (String) Platform ARN.
-- `health_status` (String) Environment health status.
-- `cname` (String) Environment CNAME.
-- `launch_template_id` (String) Launch template ID used by the ASG.
+- `load_balancer_arns` (List of String) ARNs of load balancers associated with the environment (de-duplicated).
+- `load_balancer_dns_names` (List of String) DNS names of load balancers associated with the environment.
+- `platform_arn` (String) Platform ARN the environment is running on.
+- `target_group_arns` (List of String) ARNs of target groups attached to the ASG.
+- `target_group_names` (List of String) Names of target groups attached to the ASG.
 
 ## Import
 

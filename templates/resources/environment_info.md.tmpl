@@ -1,0 +1,30 @@
+---
+page_title: "{{ .Name }} {{ .Type }} - {{ .ProviderName }}"
+subcategory: ""
+description: |-
+  {{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{ .Name }} ({{ .Type }})
+
+{{ .Description | trimspace }}
+
+This resource acts as a deferred data source that resolves after the EB environment is created. It does not create any infrastructure — it only discovers and exposes attributes for use by downstream resources.
+
+~> **Note:** During an Elastic Beanstalk immutable deployment, two ASGs exist temporarily and `ebhelper_environment_info` selects the first ASG returned by `DescribeEnvironmentResources`. Avoid running `terraform apply` mid-immutable-deployment.
+
+{{ if .HasExample -}}
+## Example Usage
+
+{{ tffile .ExampleFile }}
+{{- end }}
+
+{{ .SchemaMarkdown | trimspace }}
+
+{{ if .HasImport -}}
+## Import
+
+Import is supported using `<application_name>/<environment_name>`:
+
+{{ codefile "shell" .ImportFile }}
+{{- end }}

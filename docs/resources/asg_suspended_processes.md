@@ -1,11 +1,11 @@
 ---
-page_title: "ebhelper_asg_suspended_processes Resource"
+page_title: "ebhelper_asg_suspended_processes Resource - ebhelper"
 subcategory: ""
 description: |-
-  Suspends specified scaling processes on an EB-managed ASG.
+    Suspends specified scaling processes on an EB-managed Auto Scaling Group.
 ---
 
-# ebhelper_asg_suspended_processes
+# ebhelper_asg_suspended_processes (Resource)
 
 Suspends specified scaling processes on an EB-managed Auto Scaling Group. Only tracks the processes declared in configuration so unrelated out-of-band suspensions are preserved. On destroy, resumes the managed processes.
 
@@ -23,8 +23,8 @@ resource "ebhelper_asg_suspended_processes" "app" {
 
 ### Required
 
-- `asg_name` (String) Name of the Auto Scaling Group. Changing this forces a new resource.
-- `processes` (Set of String) Set of Auto Scaling processes to suspend. Valid values: `Launch`, `Terminate`, `AddToLoadBalancer`, `AlarmNotification`, `AZRebalance`, `HealthCheck`, `InstanceRefresh`, `ReplaceUnhealthy`, `ScheduledActions`.
+- `asg_name` (String) Name of the Auto Scaling Group to configure.
+- `processes` (Set of String) Set of Auto Scaling processes to suspend.
 
 ### Read-Only
 

@@ -1,0 +1,1 @@
+terraform import ebhelper_asg_capacity_reservation_specification.app awseb-e-xxxxxxxxxx-stack-AWSEBAutoScalingGroup-XXXXXXXXXXXX

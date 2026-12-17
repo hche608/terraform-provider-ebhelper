@@ -1,0 +1,1 @@
+terraform import ebhelper_asg_availability_zone_distribution.app awseb-e-xxxxxxxxxx-stack-AWSEBAutoScalingGroup-XXXXXXXXXXXX

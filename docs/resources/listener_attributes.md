@@ -1,21 +1,20 @@
 ---
-page_title: "ebhelper_listener_attributes Resource"
+page_title: "ebhelper_listener_attributes Resource - ebhelper"
 subcategory: ""
 description: |-
-  Manages ALPN policy and mutual authentication (mTLS) on an EB-created ELBv2 listener.
+    Configures ALPN policy and mutual authentication (mTLS) on an ELBv2 Listener managed by Elastic Beanstalk.
 ---
 
-# ebhelper_listener_attributes
+# ebhelper_listener_attributes (Resource)
 
-Manages ALPN policy and mutual authentication (mTLS) on an Elastic Beanstalk-created Application Load Balancer or Network Load Balancer listener without taking lifecycle ownership of the listener or clobbering EB-managed certificates, SSL policies, or default actions.
+Configures ALPN policy and mutual authentication (mTLS) on an ELBv2 Listener managed by Elastic Beanstalk. This resource does not take lifecycle ownership of the listener or clobber EB-managed certificates, SSL policies, or default actions.
 
 On destroy, only the attributes managed by this resource are reset to AWS defaults (`alpn_policy = "None"`, `mutual_authentication.mode = "off"`).
 
 ## Example Usage
 
-### ALB Mutual Authentication (mTLS)
-
 ```terraform
+# ALB Mutual Authentication (mTLS)
 resource "ebhelper_listener_attributes" "alb_mtls" {
   listener_arn = ebhelper_environment_info.app.listener_arns[0]
 
@@ -26,11 +25,8 @@ resource "ebhelper_listener_attributes" "alb_mtls" {
     ignore_client_certificate_expiry = false
   }
 }
-```
 
-### NLB TLS ALPN Policy
-
-```terraform
+# NLB TLS ALPN Policy
 resource "ebhelper_listener_attributes" "nlb_alpn" {
   listener_arn = ebhelper_environment_info.app.listener_arns[0]
   alpn_policy  = "HTTP2Preferred"
@@ -46,7 +42,7 @@ resource "ebhelper_listener_attributes" "nlb_alpn" {
 
 ### Optional
 
-- `alpn_policy` (String) ALPN policy for TLS listeners (`HTTP1Only`, `HTTP2Only`, `HTTP2Optional`, `HTTP2Preferred`, or `None`).
+- `alpn_policy` (String) ALPN policy for TLS listeners (HTTP1Only, HTTP2Only, HTTP2Optional, HTTP2Preferred, or None).
 - `mutual_authentication` (Attributes) Mutual authentication (mTLS) configuration for HTTPS or TLS listeners. (see [below for nested schema](#nestedatt--mutual_authentication))
 
 ### Read-Only
@@ -58,13 +54,13 @@ resource "ebhelper_listener_attributes" "nlb_alpn" {
 
 Required:
 
-- `mode` (String) Client certificate handling method (`off`, `passthrough`, or `verify`).
+- `mode` (String) Client certificate handling method (off, passthrough, or verify).
 
 Optional:
 
-- `advertise_trust_store_ca_names` (String) Whether trust store CA certificate names are advertised (`on` or `off`). Only valid when `mode` is `verify`.
-- `ignore_client_certificate_expiry` (Boolean) Whether expired client certificates are ignored. Only valid when `mode` is `verify`.
-- `trust_store_arn` (String) ARN of the trust store. Required when `mode` is `verify`.
+- `advertise_trust_store_ca_names` (String) Whether trust store CA certificate names are advertised (on or off). Only valid when mode is verify.
+- `ignore_client_certificate_expiry` (Boolean) Whether expired client certificates are ignored. Only valid when mode is verify.
+- `trust_store_arn` (String) ARN of the trust store. Required when mode is verify.
 
 ## Import
 

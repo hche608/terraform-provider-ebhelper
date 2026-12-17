@@ -1,11 +1,11 @@
 ---
-page_title: "ebhelper_asg_instance_maintenance_policy Resource"
+page_title: "ebhelper_asg_instance_maintenance_policy Resource - ebhelper"
 subcategory: ""
 description: |-
-  Configures the instance maintenance policy on an EB-managed ASG.
+    Configures the instance maintenance policy on an EB-managed Auto Scaling Group, controlling instance replacement behavior during updates.
 ---
 
-# ebhelper_asg_instance_maintenance_policy
+# ebhelper_asg_instance_maintenance_policy (Resource)
 
 Configures the instance maintenance policy on an EB-managed Auto Scaling Group, controlling instance replacement behavior during updates. On destroy, removes the policy.
 
@@ -27,9 +27,9 @@ resource "ebhelper_asg_instance_maintenance_policy" "app" {
 
 ### Required
 
-- `asg_name` (String) Name of the Auto Scaling Group. Changing this forces a new resource.
-- `min_healthy_percentage` (Number) Minimum percentage of healthy instances (0–100).
-- `max_healthy_percentage` (Number) Maximum percentage of healthy instances (100–200).
+- `asg_name` (String) Name of the Auto Scaling Group to configure.
+- `max_healthy_percentage` (Number) Maximum percentage of healthy instances during replacements (100-200).
+- `min_healthy_percentage` (Number) Minimum percentage of healthy instances during replacements (0-100).
 
 ### Read-Only
 
