@@ -90,7 +90,7 @@ func providerFactories(mockASG *mocks.MockASGClient) map[string]func() (tfprotov
 	}
 }
 
-func TestAccCreate_Success(t *testing.T) {
+func TestUnitCreate_Success(t *testing.T) {
 	mockASG := new(mocks.MockASGClient)
 	mockASG.On("UpdateAutoScalingGroup", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.UpdateAutoScalingGroupOutput{}, nil)
 	mockASG.On("DescribeAutoScalingGroups", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.DescribeAutoScalingGroupsOutput{
@@ -134,7 +134,7 @@ func TestAccCreate_Success(t *testing.T) {
 	assert.Equal(t, int32(300), aws.ToInt32(createCall.HealthCheckGracePeriod))
 }
 
-func TestAccCreate_APIError(t *testing.T) {
+func TestUnitCreate_APIError(t *testing.T) {
 	mockASG := new(mocks.MockASGClient)
 	mockASG.On("UpdateAutoScalingGroup", mock.Anything, mock.Anything, mock.Anything).Return(
 		nil, fmt.Errorf("ValidationError: AutoScalingGroup not found"))
@@ -151,7 +151,7 @@ func TestAccCreate_APIError(t *testing.T) {
 	})
 }
 
-func TestAccRead_DriftDetection(t *testing.T) {
+func TestUnitRead_DriftDetection(t *testing.T) {
 	mockASG := new(mocks.MockASGClient)
 	mockASG.On("UpdateAutoScalingGroup", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.UpdateAutoScalingGroupOutput{}, nil)
 	// Read returns drifted values
@@ -175,7 +175,7 @@ func TestAccRead_DriftDetection(t *testing.T) {
 	})
 }
 
-func TestAccRead_ASGDeleted(t *testing.T) {
+func TestUnitRead_ASGDeleted(t *testing.T) {
 	mockASG := new(mocks.MockASGClient)
 	mockASG.On("UpdateAutoScalingGroup", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.UpdateAutoScalingGroupOutput{}, nil)
 	mockASG.On("DescribeAutoScalingGroups", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.DescribeAutoScalingGroupsOutput{
@@ -194,7 +194,7 @@ func TestAccRead_ASGDeleted(t *testing.T) {
 	})
 }
 
-func TestAccRead_APIError(t *testing.T) {
+func TestUnitRead_APIError(t *testing.T) {
 	mockASG := new(mocks.MockASGClient)
 	mockASG.On("UpdateAutoScalingGroup", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.UpdateAutoScalingGroupOutput{}, nil)
 	mockASG.On("DescribeAutoScalingGroups", mock.Anything, mock.Anything, mock.Anything).Return(nil, fmt.Errorf("AccessDenied"))
@@ -211,7 +211,7 @@ func TestAccRead_APIError(t *testing.T) {
 	})
 }
 
-func TestAccValidation_InvalidHealthCheckType(t *testing.T) {
+func TestUnitValidation_InvalidHealthCheckType(t *testing.T) {
 	mockASG := new(mocks.MockASGClient)
 	tfresource.UnitTest(t, tfresource.TestCase{
 		ProtoV6ProviderFactories: providerFactories(mockASG),
@@ -225,7 +225,7 @@ func TestAccValidation_InvalidHealthCheckType(t *testing.T) {
 	})
 }
 
-func TestAccUpdate_ChangesHealthCheckType(t *testing.T) {
+func TestUnitUpdate_ChangesHealthCheckType(t *testing.T) {
 	mockASG := new(mocks.MockASGClient)
 	mockASG.On("UpdateAutoScalingGroup", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.UpdateAutoScalingGroupOutput{}, nil)
 
@@ -286,7 +286,7 @@ func TestAccUpdate_ChangesHealthCheckType(t *testing.T) {
 	assert.GreaterOrEqual(t, updateCalls, 3)
 }
 
-func TestAccUpdate_ChangesGracePeriod(t *testing.T) {
+func TestUnitUpdate_ChangesGracePeriod(t *testing.T) {
 	mockASG := new(mocks.MockASGClient)
 	mockASG.On("UpdateAutoScalingGroup", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.UpdateAutoScalingGroupOutput{}, nil)
 
@@ -332,7 +332,7 @@ func TestAccUpdate_ChangesGracePeriod(t *testing.T) {
 	})
 }
 
-func TestAccUpdate_APIError(t *testing.T) {
+func TestUnitUpdate_APIError(t *testing.T) {
 	mockASG := new(mocks.MockASGClient)
 
 	// First call (Create) succeeds, second call (Update) fails
@@ -370,7 +370,7 @@ func TestAccUpdate_APIError(t *testing.T) {
 	})
 }
 
-func TestAccDelete_ResetsToEC2(t *testing.T) {
+func TestUnitDelete_ResetsToEC2(t *testing.T) {
 	mockASG := new(mocks.MockASGClient)
 	mockASG.On("UpdateAutoScalingGroup", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.UpdateAutoScalingGroupOutput{}, nil)
 	mockASG.On("DescribeAutoScalingGroups", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.DescribeAutoScalingGroupsOutput{

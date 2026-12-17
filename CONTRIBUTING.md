@@ -50,21 +50,37 @@ This places the binary in `~/.terraform.d/plugins/` so Terraform can find it.
 
 ### Unit Tests
 
-Unit tests use mocked AWS interfaces. Run them with:
+Unit tests use mocked AWS interfaces (`TestUnit*`) and run without AWS credentials:
 
 ```bash
-go test ./... -v -count=1
+make test
 ```
 
 ### Acceptance Tests
 
-Acceptance tests require real AWS credentials and will create/destroy resources:
+Acceptance tests (`TestAcc*`) run against real AWS APIs and are not run in CI by default. Configure AWS credentials (`AWS_PROFILE`, `AWS_REGION` defaulting to `ap-southeast-2`) and choose one of two modes:
+
+1. **Existing Elastic Beanstalk environment mode** (targets an existing environment without creating or destroying it; if the environment does not use an ALB, `TestAccALBAttributes_basic` provisions a temporary internal `tf-acc-ebhelper-*` ALB and security group in the resolved VPC/subnets and destroys them after the test):
+
+   ```bash
+   AWS_PROFILE=my-profile AWS_REGION=ap-southeast-2 EBHELPER_ACC_APP=my-app EBHELPER_ACC_ENV=my-env make testacc
+   ```
+
+   Optional overrides for the temporary ALB fallback: `EBHELPER_ACC_VPC_ID` and `EBHELPER_ACC_SUBNET_IDS` (comma-separated, at least 2 distinct AZs). If unset, the default VPC (or sole VPC) and one subnet per AZ are discovered automatically.
+
+2. **Ephemeral minimal Elastic Beanstalk mode** (creates and destroys a `tf-acc-ebhelper-<rand>` application and ALB-backed environment per test):
+
+   ```bash
+   TF_ACC=1 AWS_PROFILE=my-profile AWS_REGION=ap-southeast-2 \
+     EBHELPER_ACC_EPHEMERAL=1 \
+     make testacc
+   ```
+
+If an ephemeral test run is interrupted, clean up any orphaned `tf-acc-ebhelper-*` environments with the sweeper:
 
 ```bash
-make testacc
+TF_ACC=1 AWS_PROFILE=my-profile go test ./internal/acctest -sweep=ap-southeast-2 -v
 ```
-
-These are not run in CI by default.
 
 ## Pull Request Process
 

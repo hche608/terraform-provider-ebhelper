@@ -94,7 +94,7 @@ func testProviderFactories(mockASG *mocks.MockASGClient) map[string]func() (tfpr
 	}
 }
 
-func TestAccCreate_Success(t *testing.T) {
+func TestUnitCreate_Success(t *testing.T) {
 	mockASG := new(mocks.MockASGClient)
 
 	mockASG.On("UpdateAutoScalingGroup", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.UpdateAutoScalingGroupOutput{}, nil)
@@ -142,7 +142,7 @@ func TestAccCreate_Success(t *testing.T) {
 	assert.Equal(t, int32(120), aws.ToInt32(createCall.InstanceMaintenancePolicy.MaxHealthyPercentage))
 }
 
-func TestAccCreate_APIError(t *testing.T) {
+func TestUnitCreate_APIError(t *testing.T) {
 	mockASG := new(mocks.MockASGClient)
 	mockASG.On("UpdateAutoScalingGroup", mock.Anything, mock.Anything, mock.Anything).Return(nil, fmt.Errorf("ValidationError: ASG not found"))
 
@@ -159,7 +159,7 @@ func TestAccCreate_APIError(t *testing.T) {
 	})
 }
 
-func TestAccRead_DriftDetection(t *testing.T) {
+func TestUnitRead_DriftDetection(t *testing.T) {
 	mockASG := new(mocks.MockASGClient)
 	mockASG.On("UpdateAutoScalingGroup", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.UpdateAutoScalingGroupOutput{}, nil)
 	mockASG.On("DescribeAutoScalingGroups", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.DescribeAutoScalingGroupsOutput{
@@ -185,7 +185,7 @@ func TestAccRead_DriftDetection(t *testing.T) {
 	})
 }
 
-func TestAccRead_ASGDeleted(t *testing.T) {
+func TestUnitRead_ASGDeleted(t *testing.T) {
 	mockASG := new(mocks.MockASGClient)
 	mockASG.On("UpdateAutoScalingGroup", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.UpdateAutoScalingGroupOutput{}, nil)
 	mockASG.On("DescribeAutoScalingGroups", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.DescribeAutoScalingGroupsOutput{
@@ -205,7 +205,7 @@ func TestAccRead_ASGDeleted(t *testing.T) {
 	})
 }
 
-func TestAccRead_PolicyRemovedExternally(t *testing.T) {
+func TestUnitRead_PolicyRemovedExternally(t *testing.T) {
 	mockASG := new(mocks.MockASGClient)
 	mockASG.On("UpdateAutoScalingGroup", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.UpdateAutoScalingGroupOutput{}, nil)
 	mockASG.On("DescribeAutoScalingGroups", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.DescribeAutoScalingGroupsOutput{
@@ -228,7 +228,7 @@ func TestAccRead_PolicyRemovedExternally(t *testing.T) {
 	})
 }
 
-func TestAccRead_APIError(t *testing.T) {
+func TestUnitRead_APIError(t *testing.T) {
 	mockASG := new(mocks.MockASGClient)
 	mockASG.On("UpdateAutoScalingGroup", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.UpdateAutoScalingGroupOutput{}, nil)
 	mockASG.On("DescribeAutoScalingGroups", mock.Anything, mock.Anything, mock.Anything).Return(nil, fmt.Errorf("throttled"))
@@ -246,7 +246,7 @@ func TestAccRead_APIError(t *testing.T) {
 	})
 }
 
-func TestAccUpdate_ChangesPercentages(t *testing.T) {
+func TestUnitUpdate_ChangesPercentages(t *testing.T) {
 	mockASG := new(mocks.MockASGClient)
 	mockASG.On("UpdateAutoScalingGroup", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.UpdateAutoScalingGroupOutput{}, nil)
 
@@ -310,7 +310,7 @@ func TestAccUpdate_ChangesPercentages(t *testing.T) {
 	assert.GreaterOrEqual(t, updateCalls, 3)
 }
 
-func TestAccUpdate_APIError(t *testing.T) {
+func TestUnitUpdate_APIError(t *testing.T) {
 	mockASG := new(mocks.MockASGClient)
 
 	// First call (Create) succeeds, second call (Update) fails
@@ -350,7 +350,7 @@ func TestAccUpdate_APIError(t *testing.T) {
 	})
 }
 
-func TestAccDelete_RemovesPolicy(t *testing.T) {
+func TestUnitDelete_RemovesPolicy(t *testing.T) {
 	mockASG := new(mocks.MockASGClient)
 	mockASG.On("UpdateAutoScalingGroup", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.UpdateAutoScalingGroupOutput{}, nil)
 	mockASG.On("DescribeAutoScalingGroups", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.DescribeAutoScalingGroupsOutput{
@@ -389,7 +389,7 @@ func TestAccDelete_RemovesPolicy(t *testing.T) {
 	assert.Equal(t, int32(-1), aws.ToInt32(deleteCall.InstanceMaintenancePolicy.MaxHealthyPercentage))
 }
 
-func TestAccDelete_APIError_ExercisesPath(t *testing.T) {
+func TestUnitDelete_APIError_ExercisesPath(t *testing.T) {
 	// This test verifies the Delete code path is exercised during teardown.
 	// The testing framework reports destroy errors but doesn't fail the test step.
 	// We verify coverage by checking the mock was called with -1 values.
@@ -431,7 +431,7 @@ func TestAccDelete_APIError_ExercisesPath(t *testing.T) {
 	assert.Equal(t, int32(-1), aws.ToInt32(deleteCall.InstanceMaintenancePolicy.MaxHealthyPercentage))
 }
 
-func TestAccValidation_MinHealthyTooHigh(t *testing.T) {
+func TestUnitValidation_MinHealthyTooHigh(t *testing.T) {
 	mockASG := new(mocks.MockASGClient)
 
 	tfresource.UnitTest(t, tfresource.TestCase{
@@ -449,7 +449,7 @@ func TestAccValidation_MinHealthyTooHigh(t *testing.T) {
 	})
 }
 
-func TestAccValidation_MaxHealthyTooLow(t *testing.T) {
+func TestUnitValidation_MaxHealthyTooLow(t *testing.T) {
 	mockASG := new(mocks.MockASGClient)
 
 	tfresource.UnitTest(t, tfresource.TestCase{
@@ -467,7 +467,7 @@ func TestAccValidation_MaxHealthyTooLow(t *testing.T) {
 	})
 }
 
-func TestAccValidation_MaxHealthyTooHigh(t *testing.T) {
+func TestUnitValidation_MaxHealthyTooHigh(t *testing.T) {
 	mockASG := new(mocks.MockASGClient)
 
 	tfresource.UnitTest(t, tfresource.TestCase{
