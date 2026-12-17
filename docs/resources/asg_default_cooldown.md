@@ -7,7 +7,9 @@ description: |-
 
 # ebhelper_asg_default_cooldown
 
-Configures the default cooldown period on an EB-managed Auto Scaling Group. The cooldown is the time (in seconds) after a scaling activity completes before another can begin. On destroy, resets to 300 seconds.
+Configures the default cooldown period on an EB-managed Auto Scaling Group. The cooldown is the time (in seconds) after a scaling activity completes before another can begin. On destroy, resets to 300 seconds (EB's `aws:autoscaling:asg` `Cooldown` default is 360 seconds).
+
+~> **Warning:** Do not set `Cooldown` in Elastic Beanstalk's `aws:autoscaling:asg` option namespace at the same time as this resource, or EB and Terraform will overwrite each other on deployments.
 
 ## Example Usage
 

@@ -17,7 +17,7 @@ When managing Elastic Beanstalk with Terraform, you hit two problems:
 This provider solves both:
 
 - `ebhelper_environment_info` — a managed resource that discovers EB infrastructure **during apply** with polling/retry, then exposes attributes downstream
-- `ebhelper_asg_health_check` / `ebhelper_asg_instance_maintenance_policy` — **ASG property patchers** that call `UpdateAutoScalingGroup` for specific fields without taking ownership of the full ASG
+- `ebhelper_asg_*` / `ebhelper_alb_attributes` — **property patchers** that update specific ASG/ALB fields without taking ownership of the full EB-managed resource
 
 For settings that already have native standalone resources (`aws_autoscaling_schedule`, `aws_autoscaling_policy`, etc.), just use the discovered `asg_name` directly — no need for this provider.
 
@@ -164,6 +164,61 @@ Configures the instance maintenance policy on an EB-managed ASG. On destroy, rem
 | `min_healthy_percentage` | number | yes | — | 0–100 |
 | `max_healthy_percentage` | number | yes | — | 100–200 (100 = terminate-then-launch, >100 = launch-before-terminate) |
 
+---
+
+### ebhelper_asg_termination_policy
+
+Configures termination policies on an EB-managed ASG. On destroy, resets to `["Default"]`.
+
+| Name | Type | Required | Default | Description |
+|------|------|----------|---------|-------------|
+| `asg_name` | string | yes | — | ASG name (ForceNew) |
+| `termination_policies` | list(string) | yes | — | Ordered list (`Default`, `OldestInstance`, `NewestInstance`, `OldestLaunchConfiguration`, `OldestLaunchTemplate`, `ClosestToNextInstanceHour`, `AllocationStrategy`) |
+
+---
+
+### ebhelper_asg_default_cooldown
+
+Configures the default cooldown period on an EB-managed ASG. On destroy, resets to 300 seconds.
+
+| Name | Type | Required | Default | Description |
+|------|------|----------|---------|-------------|
+| `asg_name` | string | yes | — | ASG name (ForceNew) |
+| `cooldown_seconds` | number | yes | — | Default cooldown in seconds |
+
+---
+
+### ebhelper_asg_max_instance_lifetime
+
+Configures the maximum instance lifetime on an EB-managed ASG. On destroy, sets to 0 (disabled).
+
+| Name | Type | Required | Default | Description |
+|------|------|----------|---------|-------------|
+| `asg_name` | string | yes | — | ASG name (ForceNew) |
+| `max_instance_lifetime_seconds` | number | yes | — | 0 (disabled) or 86400–31536000 seconds |
+
+---
+
+### ebhelper_asg_default_instance_warmup
+
+Configures the default instance warmup period on an EB-managed ASG. On destroy, sets to -1 (disabled).
+
+| Name | Type | Required | Default | Description |
+|------|------|----------|---------|-------------|
+| `asg_name` | string | yes | — | ASG name (ForceNew) |
+| `warmup_seconds` | number | yes | — | Default instance warmup in seconds |
+
+---
+
+### ebhelper_alb_attributes
+
+Manages selected ALB attributes on an EB-created Application Load Balancer (only tracks attributes specified in configuration).
+
+| Name | Type | Required | Default | Description |
+|------|------|----------|---------|-------------|
+| `load_balancer_arn` | string | yes | — | ALB ARN (ForceNew) |
+| `attributes` | map(string) | yes | — | Map of ALB attribute key-value pairs |
+
 ## How It Works
 
 ```
@@ -203,9 +258,14 @@ make testacc
 │   ├── mocks/           # testify/mock implementations
 │   ├── provider/        # Provider definition and test helper
 │   └── resources/
-│       ├── environment_info/           # Discovery resource
-│       ├── asg_health_check/           # Health check patcher
-│       └── asg_instance_maintenance_policy/  # Maintenance policy patcher
+│       ├── environment_info/                # Discovery resource
+│       ├── asg_health_check/                # Health check patcher
+│       ├── asg_instance_maintenance_policy/ # Maintenance policy patcher
+│       ├── asg_termination_policy/          # Termination policy patcher
+│       ├── asg_default_cooldown/            # Default cooldown patcher
+│       ├── asg_max_instance_lifetime/       # Max instance lifetime patcher
+│       ├── asg_default_instance_warmup/     # Default instance warmup patcher
+│       └── alb_attributes/                  # ALB attributes patcher
 ├── examples/            # Example Terraform configurations
 ├── cmd/debug/           # CLI tool for testing discovery locally
 ├── main.go

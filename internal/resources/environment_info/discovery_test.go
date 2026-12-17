@@ -492,77 +492,84 @@ func TestDiscover_DescribeLoadBalancersFailure_ReturnsError(t *testing.T) {
 	assert.Contains(t, err.Error(), "DescribeLoadBalancers failed")
 }
 
-func TestDiscoverASG_Success(t *testing.T) {
+func TestDiscover_NilEnvironmentResources_ReturnsError(t *testing.T) {
 	ctx := context.Background()
+	mockEB := new(mocks.MockEBClient)
 	mockASG := new(mocks.MockASGClient)
-
+	mockELB := new(mocks.MockELBClient)
 	clients := &awsclient.Clients{
-		AutoScaling: mockASG,
+		ElasticBeanstalk: mockEB,
+		AutoScaling:      mockASG,
+		ELBv2:            mockELB,
 	}
 
+	mockEB.On("DescribeEnvironments", ctx, mock.AnythingOfType("*elasticbeanstalk.DescribeEnvironmentsInput"), mock.Anything).Return(
+		&elasticbeanstalk.DescribeEnvironmentsOutput{
+			Environments: []ebtypes.EnvironmentDescription{{
+				EnvironmentId: aws.String("e-nilres"),
+			}},
+		}, nil)
+	mockEB.On("DescribeEnvironmentResources", ctx, mock.AnythingOfType("*elasticbeanstalk.DescribeEnvironmentResourcesInput"), mock.Anything).Return(
+		&elasticbeanstalk.DescribeEnvironmentResourcesOutput{
+			EnvironmentResources: nil,
+		}, nil)
+
+	_, err := discoverOnce(ctx, clients, "my-app", "nil-res-env")
+	require.Error(t, err)
+	require.ErrorIs(t, err, errNotFound)
+}
+
+func TestDiscover_MultipleLoadBalancers_DeterministicOrder(t *testing.T) {
+	ctx := context.Background()
+	mockEB := new(mocks.MockEBClient)
+	mockASG := new(mocks.MockASGClient)
+	mockELB := new(mocks.MockELBClient)
+	clients := &awsclient.Clients{
+		ElasticBeanstalk: mockEB,
+		AutoScaling:      mockASG,
+		ELBv2:            mockELB,
+	}
+
+	arnA := "arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:loadbalancer/app/alb-a/111"
+	arnB := "arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:loadbalancer/app/alb-b/222"
+
+	mockEB.On("DescribeEnvironments", ctx, mock.AnythingOfType("*elasticbeanstalk.DescribeEnvironmentsInput"), mock.Anything).Return(
+		&elasticbeanstalk.DescribeEnvironmentsOutput{
+			Environments: []ebtypes.EnvironmentDescription{{EnvironmentId: aws.String("e-multilb")}},
+		}, nil)
+	mockEB.On("DescribeEnvironmentResources", ctx, mock.AnythingOfType("*elasticbeanstalk.DescribeEnvironmentResourcesInput"), mock.Anything).Return(
+		&elasticbeanstalk.DescribeEnvironmentResourcesOutput{
+			EnvironmentResources: &ebtypes.EnvironmentResourceDescription{
+				AutoScalingGroups: []ebtypes.AutoScalingGroup{{Name: aws.String("asg-1")}},
+			},
+		}, nil)
 	mockASG.On("DescribeAutoScalingGroups", ctx, mock.AnythingOfType("*autoscaling.DescribeAutoScalingGroupsInput"), mock.Anything).Return(
 		&autoscaling.DescribeAutoScalingGroupsOutput{
-			AutoScalingGroups: []asgtypes.AutoScalingGroup{
-				{
-					AutoScalingGroupName:   aws.String("my-asg"),
-					AutoScalingGroupARN:    aws.String("arn:aws:autoscaling:us-east-1:123456789012:autoScalingGroup:id:autoScalingGroupName/my-asg"),
-					HealthCheckType:        aws.String("ELB"),
-					HealthCheckGracePeriod: aws.Int32(300),
-				},
+			AutoScalingGroups: []asgtypes.AutoScalingGroup{{
+				AutoScalingGroupName: aws.String("asg-1"),
+				TargetGroupARNs:      []string{"tg-1", "tg-2"},
+			}},
+		}, nil)
+	mockELB.On("DescribeTargetGroups", ctx, mock.AnythingOfType("*elasticloadbalancingv2.DescribeTargetGroupsInput"), mock.Anything).Return(
+		&elasticloadbalancingv2.DescribeTargetGroupsOutput{
+			TargetGroups: []elbtypes.TargetGroup{
+				{TargetGroupName: aws.String("tg-1"), LoadBalancerArns: []string{arnB}},
+				{TargetGroupName: aws.String("tg-2"), LoadBalancerArns: []string{arnA}},
+			},
+		}, nil)
+	// Return LBs in reverse order (B before A) to verify output still pairs DNS with sorted ARNs
+	mockELB.On("DescribeLoadBalancers", ctx, mock.AnythingOfType("*elasticloadbalancingv2.DescribeLoadBalancersInput"), mock.Anything).Return(
+		&elasticloadbalancingv2.DescribeLoadBalancersOutput{
+			LoadBalancers: []elbtypes.LoadBalancer{
+				{LoadBalancerArn: aws.String(arnB), DNSName: aws.String("b.example.com")},
+				{LoadBalancerArn: aws.String(arnA), DNSName: aws.String("a.example.com")},
 			},
 		}, nil)
 
-	output, err := DiscoverASG(ctx, clients, "my-asg")
-
+	result, err := discoverOnce(ctx, clients, "my-app", "multi-lb-env")
 	require.NoError(t, err)
-	require.NotNil(t, output)
-	assert.Len(t, output.AutoScalingGroups, 1)
-	assert.Equal(t, "my-asg", aws.ToString(output.AutoScalingGroups[0].AutoScalingGroupName))
-
-	mockASG.AssertExpectations(t)
-}
-
-func TestDiscoverASG_NotFound(t *testing.T) {
-	ctx := context.Background()
-	mockASG := new(mocks.MockASGClient)
-
-	clients := &awsclient.Clients{
-		AutoScaling: mockASG,
-	}
-
-	mockASG.On("DescribeAutoScalingGroups", ctx, mock.AnythingOfType("*autoscaling.DescribeAutoScalingGroupsInput"), mock.Anything).Return(
-		&autoscaling.DescribeAutoScalingGroupsOutput{
-			AutoScalingGroups: []asgtypes.AutoScalingGroup{},
-		}, nil)
-
-	output, err := DiscoverASG(ctx, clients, "nonexistent-asg")
-
-	require.Error(t, err)
-	assert.Nil(t, output)
-	assert.Contains(t, err.Error(), "ASG \"nonexistent-asg\" not found")
-
-	mockASG.AssertExpectations(t)
-}
-
-func TestDiscoverASG_APIError(t *testing.T) {
-	ctx := context.Background()
-	mockASG := new(mocks.MockASGClient)
-
-	clients := &awsclient.Clients{
-		AutoScaling: mockASG,
-	}
-
-	mockASG.On("DescribeAutoScalingGroups", ctx, mock.AnythingOfType("*autoscaling.DescribeAutoScalingGroupsInput"), mock.Anything).Return(
-		nil, fmt.Errorf("AccessDeniedException: not authorized"))
-
-	output, err := DiscoverASG(ctx, clients, "my-asg")
-
-	require.Error(t, err)
-	assert.Nil(t, output)
-	assert.Contains(t, err.Error(), "DescribeAutoScalingGroups failed")
-	assert.Contains(t, err.Error(), "AccessDeniedException")
-
-	mockASG.AssertExpectations(t)
+	assert.Equal(t, []string{arnA, arnB}, result.LoadBalancerARNs)
+	assert.Equal(t, []string{"a.example.com", "b.example.com"}, result.LoadBalancerDNS)
 }
 
 func TestDiscoverOnce_ASGNotFoundInDescribeAutoScalingGroups(t *testing.T) {

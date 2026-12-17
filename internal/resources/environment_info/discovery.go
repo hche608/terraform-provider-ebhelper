@@ -4,7 +4,9 @@ package environment_info
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -14,6 +16,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 	"github.com/hche608/terraform-provider-ebhelper/internal/awsclient"
 )
+
+var errNotFound = errors.New("not found")
 
 // DiscoveryResult holds all data discovered from AWS APIs.
 type DiscoveryResult struct {
@@ -63,6 +67,11 @@ func Discover(ctx context.Context, clients *awsclient.Clients, appName, envName 
 			return result, nil
 		}
 
+		// Fail fast on non-not-found errors (e.g. AccessDenied, ExpiredToken)
+		if !errors.Is(err, errNotFound) {
+			return nil, fmt.Errorf("[ebhelper_environment_info] %w", err)
+		}
+
 		// Check if we've exceeded the timeout
 		if time.Now().After(deadline) {
 			return nil, fmt.Errorf("[ebhelper_environment_info] discovery timeout after %s: %w", timeout, err)
@@ -97,7 +106,7 @@ func discoverOnce(ctx context.Context, clients *awsclient.Clients, appName, envN
 	}
 
 	if len(envOutput.Environments) == 0 {
-		return nil, fmt.Errorf("environment %q/%q not found (0 results from DescribeEnvironments)", appName, envName)
+		return nil, fmt.Errorf("%w: environment %q/%q (0 results from DescribeEnvironments)", errNotFound, appName, envName)
 	}
 
 	env := envOutput.Environments[0]
@@ -116,10 +125,13 @@ func discoverOnce(ctx context.Context, clients *awsclient.Clients, appName, envN
 	}
 
 	resources := resOutput.EnvironmentResources
+	if resources == nil {
+		return nil, fmt.Errorf("%w: no environment resources returned for env_id %q", errNotFound, result.EnvironmentID)
+	}
 
 	// Extract ASG names
 	if len(resources.AutoScalingGroups) == 0 {
-		return nil, fmt.Errorf("no ASG found for environment %q", envName)
+		return nil, fmt.Errorf("%w: no ASG found for environment %q", errNotFound, envName)
 	}
 
 	for _, asg := range resources.AutoScalingGroups {
@@ -156,7 +168,7 @@ func discoverOnce(ctx context.Context, clients *awsclient.Clients, appName, envN
 	}
 
 	if len(asgOutput.AutoScalingGroups) == 0 {
-		return nil, fmt.Errorf("ASG %q not found in DescribeAutoScalingGroups", activeASGName)
+		return nil, fmt.Errorf("%w: ASG %q not found in DescribeAutoScalingGroups", errNotFound, activeASGName)
 	}
 
 	asg := asgOutput.AutoScalingGroups[0]
@@ -184,8 +196,9 @@ func discoverOnce(ctx context.Context, clients *awsclient.Clients, appName, envN
 		for arn := range lbArnSet {
 			result.LoadBalancerARNs = append(result.LoadBalancerARNs, arn)
 		}
+		slices.Sort(result.LoadBalancerARNs)
 
-		// Step 5: Get load balancer DNS names
+		// Step 5: Get load balancer DNS names in sorted ARN order
 		if len(result.LoadBalancerARNs) > 0 {
 			lbOutput, err := clients.ELBv2.DescribeLoadBalancers(ctx, &elasticloadbalancingv2.DescribeLoadBalancersInput{
 				LoadBalancerArns: result.LoadBalancerARNs,
@@ -194,8 +207,20 @@ func discoverOnce(ctx context.Context, clients *awsclient.Clients, appName, envN
 				return nil, fmt.Errorf("DescribeLoadBalancers failed: %w", err)
 			}
 
+			dnsByARN := make(map[string]string, len(lbOutput.LoadBalancers))
 			for _, lb := range lbOutput.LoadBalancers {
-				result.LoadBalancerDNS = append(result.LoadBalancerDNS, aws.ToString(lb.DNSName))
+				if arn := aws.ToString(lb.LoadBalancerArn); arn != "" {
+					dnsByARN[arn] = aws.ToString(lb.DNSName)
+				}
+			}
+			if len(dnsByARN) == len(result.LoadBalancerARNs) {
+				for _, arn := range result.LoadBalancerARNs {
+					result.LoadBalancerDNS = append(result.LoadBalancerDNS, dnsByARN[arn])
+				}
+			} else {
+				for _, lb := range lbOutput.LoadBalancers {
+					result.LoadBalancerDNS = append(result.LoadBalancerDNS, aws.ToString(lb.DNSName))
+				}
 			}
 		}
 	}
@@ -221,19 +246,4 @@ func discoverOnce(ctx context.Context, clients *awsclient.Clients, appName, envN
 	}
 
 	return result, nil
-}
-
-// DiscoverASG is a lightweight lookup that only resolves the active ASG name.
-// Used by health_check and maintenance_policy resources during Read.
-func DiscoverASG(ctx context.Context, clients *awsclient.Clients, asgName string) (*autoscaling.DescribeAutoScalingGroupsOutput, error) {
-	output, err := clients.AutoScaling.DescribeAutoScalingGroups(ctx, &autoscaling.DescribeAutoScalingGroupsInput{
-		AutoScalingGroupNames: []string{asgName},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("[ebhelper] DescribeAutoScalingGroups failed for %q: %w", asgName, err)
-	}
-	if len(output.AutoScalingGroups) == 0 {
-		return nil, fmt.Errorf("[ebhelper] ASG %q not found", asgName)
-	}
-	return output, nil
 }

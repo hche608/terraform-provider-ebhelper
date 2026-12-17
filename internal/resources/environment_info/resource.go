@@ -2,21 +2,27 @@ package environment_info
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"time"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64default"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hche608/terraform-provider-ebhelper/internal/awsclient"
 )
 
 // Ensure provider defined types fully satisfy framework interfaces.
 var (
-	_ resource.Resource              = &Resource{}
-	_ resource.ResourceWithConfigure = &Resource{}
+	_ resource.Resource                = &Resource{}
+	_ resource.ResourceWithConfigure   = &Resource{}
+	_ resource.ResourceWithImportState = &Resource{}
 )
 
 // Resource defines the environment_info resource implementation.
@@ -57,12 +63,18 @@ func (r *Resource) Schema(_ context.Context, _ resource.SchemaRequest, resp *res
 				Optional:    true,
 				Computed:    true,
 				Default:     int64default.StaticInt64(10),
+				Validators: []validator.Int64{
+					int64validator.AtLeast(1),
+				},
 			},
 			"polling_timeout": schema.Int64Attribute{
 				Description: "Maximum seconds to wait for resource discovery. Default: 300.",
 				Optional:    true,
 				Computed:    true,
 				Default:     int64default.StaticInt64(300),
+				Validators: []validator.Int64{
+					int64validator.AtLeast(1),
+				},
 			},
 
 			// Computed - Identity
@@ -201,15 +213,17 @@ func (r *Resource) Read(ctx context.Context, req resource.ReadRequest, resp *res
 		return
 	}
 
-	// Re-run discovery without polling (single attempt with short timeout)
-	result, err := Discover(ctx, r.clients,
+	// Re-run discovery once without polling
+	result, err := discoverOnce(ctx, r.clients,
 		state.ApplicationName.ValueString(),
 		state.EnvironmentName.ValueString(),
-		10*time.Second, 30*time.Second,
 	)
 	if err != nil {
-		// If environment or ASG no longer exists, remove from state
-		resp.State.RemoveResource(ctx)
+		if errors.Is(err, errNotFound) {
+			resp.State.RemoveResource(ctx)
+			return
+		}
+		resp.Diagnostics.AddError("Failed to refresh environment info", err.Error())
 		return
 	}
 
@@ -250,6 +264,22 @@ func (r *Resource) Delete(_ context.Context, _ resource.DeleteRequest, resp *res
 	// No-op: this resource doesn't create infrastructure, just remove from state.
 	// Terraform automatically removes the resource from state when Delete returns without error.
 	_ = resp // ensure coverage
+}
+
+func (r *Resource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	parts := strings.SplitN(req.ID, "/", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		resp.Diagnostics.AddError(
+			"Invalid Import ID",
+			"Expected import ID in format '<application_name>/<environment_name>'.",
+		)
+		return
+	}
+
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("application_name"), parts[0])...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("environment_name"), parts[1])...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("polling_interval"), int64(10))...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("polling_timeout"), int64(300))...)
 }
 
 func mapResultToState(ctx context.Context, plan EnvironmentInfoModel, result *DiscoveryResult) EnvironmentInfoModel {
