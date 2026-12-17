@@ -275,7 +275,7 @@ func (r *Resource) Delete(ctx context.Context, req resource.DeleteRequest, resp 
 	if _, err := r.clients.AutoScaling.ResumeProcesses(ctx, &autoscaling.ResumeProcessesInput{
 		AutoScalingGroupName: aws.String(asgName),
 		ScalingProcesses:     procs,
-	}); err != nil {
+	}); err != nil && !awsclient.IsASGNotFound(err) {
 		resp.Diagnostics.AddError(
 			"Failed to resume ASG processes",
 			fmt.Sprintf("[ebhelper_asg_suspended_processes] delete failed for ASG %q: %s", asgName, err.Error()),

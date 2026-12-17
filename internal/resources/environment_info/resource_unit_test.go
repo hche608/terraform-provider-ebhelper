@@ -1,6 +1,7 @@
 package environment_info_test
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"testing"
@@ -13,11 +14,14 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
 	elbtypes "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	tfresource "github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hche608/terraform-provider-ebhelper/internal/awsclient"
 	"github.com/hche608/terraform-provider-ebhelper/internal/mocks"
 	tfprovider "github.com/hche608/terraform-provider-ebhelper/internal/provider"
+	"github.com/hche608/terraform-provider-ebhelper/internal/resources/environment_info"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 )
 
@@ -322,54 +326,11 @@ func TestUnitEnvironmentInfo_Delete_IsNoOp(t *testing.T) {
 }
 
 func TestUnitEnvironmentInfo_Configure_InvalidType(t *testing.T) {
-	mockEB := new(mocks.MockEBClient)
-	mockASG := new(mocks.MockASGClient)
-	mockELB := new(mocks.MockELBClient)
-
-	// This test just validates that the resource can be instantiated and configured
-	// via the test provider (which provides valid Clients).
-	mockEB.On("DescribeEnvironments", mock.Anything, mock.Anything, mock.Anything).Return(&elasticbeanstalk.DescribeEnvironmentsOutput{
-		Environments: []ebtypes.EnvironmentDescription{{
-			EnvironmentId:   aws.String("e-cfg123"),
-			EnvironmentName: aws.String("cfg-env"),
-			ApplicationName: aws.String("cfg-app"),
-			EndpointURL:     aws.String("lb.example.com"),
-			PlatformArn:     aws.String("arn:aws:elasticbeanstalk:ap-southeast-2::platform/Test/1.0"),
-			HealthStatus:    ebtypes.EnvironmentHealthStatusOk,
-			CNAME:           aws.String("cfg.example.com"),
-		}},
-	}, nil)
-
-	mockEB.On("DescribeEnvironmentResources", mock.Anything, mock.Anything, mock.Anything).Return(&elasticbeanstalk.DescribeEnvironmentResourcesOutput{
-		EnvironmentResources: &ebtypes.EnvironmentResourceDescription{
-			AutoScalingGroups: []ebtypes.AutoScalingGroup{{Name: aws.String("asg-cfg")}},
-			Instances:         []ebtypes.Instance{},
-			LaunchTemplates:   []ebtypes.LaunchTemplate{},
-		},
-	}, nil)
-
-	mockASG.On("DescribeAutoScalingGroups", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.DescribeAutoScalingGroupsOutput{
-		AutoScalingGroups: []asgtypes.AutoScalingGroup{{
-			AutoScalingGroupName: aws.String("asg-cfg"),
-			AutoScalingGroupARN:  aws.String("arn:asg"),
-			TargetGroupARNs:      []string{},
-		}},
-	}, nil)
-
-	tfresource.UnitTest(t, tfresource.TestCase{
-		ProtoV6ProviderFactories: providerFactories(mockEB, mockASG, mockELB),
-		Steps: []tfresource.TestStep{{
-			Config: `resource "ebhelper_environment_info" "test" {
-  application_name = "cfg-app"
-  environment_name = "cfg-env"
-  polling_timeout  = 5
-  polling_interval = 1
-}`,
-			Check: tfresource.ComposeTestCheckFunc(
-				tfresource.TestCheckResourceAttr("ebhelper_environment_info.test", "id", "e-cfg123"),
-			),
-		}},
-	})
+	r := environment_info.NewResource()
+	resp := &resource.ConfigureResponse{}
+	r.(resource.ResourceWithConfigure).Configure(context.Background(), resource.ConfigureRequest{ProviderData: "not-aws-clients"}, resp)
+	assert.True(t, resp.Diagnostics.HasError())
+	assert.Contains(t, resp.Diagnostics.Errors()[0].Summary(), "Unexpected Resource Configure Type")
 }
 
 func TestUnitEnvironmentInfo_Read_RemovesWhenGone(t *testing.T) {

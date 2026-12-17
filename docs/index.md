@@ -1,7 +1,7 @@
 ---
 page_title: "ebhelper Provider"
 description: |-
-    The ebhelper provider discovers AWS Elastic Beanstalk environment infrastructure and manages ASG settings that EB does not expose through Terraform.
+    The ebhelper provider discovers AWS Elastic Beanstalk environment infrastructure and manages ASG, ALB, Target Group, and Listener settings that EB does not expose through Terraform.
 ---
 
 # ebhelper Provider

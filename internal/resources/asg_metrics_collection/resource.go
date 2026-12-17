@@ -11,7 +11,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
 	"github.com/hashicorp/terraform-plugin-framework-validators/setvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
-	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -219,9 +218,11 @@ func (r *Resource) Read(ctx context.Context, req resource.ReadRequest, resp *res
 	// Configured for all metrics (metrics omitted / null).
 	if state.Metrics.IsNull() {
 		if len(allEnabled) == 0 {
-			// Signal drift so Terraform re-enables all metrics.
-			state.Metrics = types.SetValueMust(types.StringType, []attr.Value{})
-		} else if gran := enabledByName[allEnabled[0]]; gran != "" {
+			// All metrics were disabled externally; remove from state so Terraform re-enables them without corrupting IsNull().
+			resp.State.RemoveResource(ctx)
+			return
+		}
+		if gran := enabledByName[allEnabled[0]]; gran != "" {
 			state.Granularity = types.StringValue(gran)
 		}
 		resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
@@ -377,7 +378,7 @@ func (r *Resource) Delete(ctx context.Context, req resource.DeleteRequest, resp 
 		input.Metrics = metrics
 	}
 
-	if _, err := r.clients.AutoScaling.DisableMetricsCollection(ctx, input); err != nil {
+	if _, err := r.clients.AutoScaling.DisableMetricsCollection(ctx, input); err != nil && !awsclient.IsASGNotFound(err) {
 		resp.Diagnostics.AddError(
 			"Failed to disable ASG metrics collection",
 			fmt.Sprintf("[ebhelper_asg_metrics_collection] delete failed for ASG %q: %s", asgName, err.Error()),

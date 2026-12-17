@@ -11,6 +11,8 @@ import (
 	asgtypes "github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	tfresource "github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hche608/terraform-provider-ebhelper/internal/awsclient"
@@ -204,5 +206,74 @@ func TestASGMetricsCollection_APIError(t *testing.T) {
 }`,
 			ExpectError: regexp.MustCompile(`Failed to enable ASG metrics collection`),
 		}},
+	})
+}
+
+func TestASGMetricsCollection_AllMetricsExternallyDisabledAndDeleteMissingASG(t *testing.T) {
+	t.Run("externally disabled removes state and triggers re-create", func(t *testing.T) {
+		mockASG := new(mocks.MockASGClient)
+		mockASG.On("EnableMetricsCollection", mock.Anything, mock.Anything, mock.Anything).
+			Return(&autoscaling.EnableMetricsCollectionOutput{}, nil)
+		mockASG.On("DisableMetricsCollection", mock.Anything, mock.Anything, mock.Anything).
+			Return(&autoscaling.DisableMetricsCollectionOutput{}, nil)
+		mockASG.On("DescribeAutoScalingGroups", mock.Anything, mock.Anything, mock.Anything).
+			Return(&autoscaling.DescribeAutoScalingGroupsOutput{
+				AutoScalingGroups: []asgtypes.AutoScalingGroup{{
+					AutoScalingGroupName: aws.String("test-asg"),
+					EnabledMetrics: []asgtypes.EnabledMetric{
+						{Metric: aws.String("GroupMinSize"), Granularity: aws.String("1Minute")},
+					},
+				}},
+			}, nil).Once()
+		mockASG.On("DescribeAutoScalingGroups", mock.Anything, mock.Anything, mock.Anything).
+			Return(&autoscaling.DescribeAutoScalingGroupsOutput{
+				AutoScalingGroups: []asgtypes.AutoScalingGroup{{
+					AutoScalingGroupName: aws.String("test-asg"),
+					EnabledMetrics:       []asgtypes.EnabledMetric{},
+				}},
+			}, nil)
+
+		cfg := `resource "ebhelper_asg_metrics_collection" "test" {
+  asg_name = "test-asg"
+}`
+		tfresource.UnitTest(t, tfresource.TestCase{
+			ProtoV6ProviderFactories: providerFactories(mockASG),
+			Steps: []tfresource.TestStep{
+				{Config: cfg},
+				{
+					Config:             cfg,
+					PlanOnly:           true,
+					ExpectNonEmptyPlan: true,
+				},
+			},
+		})
+	})
+
+	t.Run("delete ignores missing ASG", func(t *testing.T) {
+		mockASG := new(mocks.MockASGClient)
+		mockASG.On("DisableMetricsCollection", mock.Anything, mock.Anything, mock.Anything).
+			Return(nil, fmt.Errorf("ValidationError: AutoScalingGroup name not found"))
+
+		ctx := context.Background()
+		r := asg_metrics_collection.NewResource()
+		r.(resource.ResourceWithConfigure).Configure(ctx, resource.ConfigureRequest{
+			ProviderData: &awsclient.Clients{AutoScaling: mockASG},
+		}, &resource.ConfigureResponse{})
+
+		schemaResp := &resource.SchemaResponse{}
+		r.Schema(ctx, resource.SchemaRequest{}, schemaResp)
+
+		state := tfsdk.State{Schema: schemaResp.Schema}
+		diags := state.Set(ctx, asg_metrics_collection.ASGMetricsCollectionModel{
+			ID:          types.StringValue("missing-asg"),
+			ASGName:     types.StringValue("missing-asg"),
+			Granularity: types.StringValue("1Minute"),
+			Metrics:     types.SetNull(types.StringType),
+		})
+		assert.False(t, diags.HasError())
+
+		delResp := &resource.DeleteResponse{}
+		r.Delete(ctx, resource.DeleteRequest{State: state}, delResp)
+		assert.False(t, delResp.Diagnostics.HasError())
 	})
 }

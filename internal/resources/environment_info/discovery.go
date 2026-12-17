@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
 	"github.com/aws/aws-sdk-go-v2/service/elasticbeanstalk"
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
+	elbv2types "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 	"github.com/hche608/terraform-provider-ebhelper/internal/awsclient"
 )
@@ -74,21 +75,23 @@ func Discover(ctx context.Context, clients *awsclient.Clients, appName, envName 
 		}
 
 		// Check if we've exceeded the timeout
-		if time.Now().After(deadline) {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
 			return nil, fmt.Errorf("[ebhelper_environment_info] discovery timeout after %s: %w", timeout, err)
 		}
 
+		wait := min(interval, remaining)
 		tflog.Info(ctx, "Discovery not yet complete, retrying", map[string]interface{}{
 			"attempt":       attempt,
 			"error":         err.Error(),
-			"next_retry_in": interval.String(),
+			"next_retry_in": wait.String(),
 		})
 
-		// Wait for next interval or context cancellation
+		// Wait for next interval (bounded by deadline) or context cancellation
 		select {
 		case <-ctx.Done():
 			return nil, fmt.Errorf("[ebhelper_environment_info] discovery cancelled: %w", ctx.Err())
-		case <-time.After(interval):
+		case <-time.After(wait):
 		}
 	}
 }
@@ -139,9 +142,10 @@ func discoverOnce(ctx context.Context, clients *awsclient.Clients, appName, envN
 		result.AllASGNames = append(result.AllASGNames, aws.ToString(asg.Name))
 	}
 
-	// Use first ASG from EB API as the active one
+	// Use first ASG from EB API as the active one, then sort AllASGNames deterministically.
 	activeASGName := aws.ToString(resources.AutoScalingGroups[0].Name)
 	result.ASGName = activeASGName
+	slices.Sort(result.AllASGNames)
 
 	if len(resources.AutoScalingGroups) > 1 {
 		tflog.Warn(ctx, "Multiple ASGs found, using first from EB API as active", map[string]interface{}{
@@ -155,10 +159,11 @@ func discoverOnce(ctx context.Context, clients *awsclient.Clients, appName, envN
 		result.LaunchTemplateID = aws.ToString(resources.LaunchTemplates[0].Id)
 	}
 
-	// Extract instance IDs
+	// Extract instance IDs (sorted deterministically)
 	for _, inst := range resources.Instances {
 		result.InstanceIDs = append(result.InstanceIDs, aws.ToString(inst.Id))
 	}
+	slices.Sort(result.InstanceIDs)
 
 	// Step 3: Get full ASG details
 	asgOutput, err := clients.AutoScaling.DescribeAutoScalingGroups(ctx, &autoscaling.DescribeAutoScalingGroupsInput{
@@ -174,24 +179,36 @@ func discoverOnce(ctx context.Context, clients *awsclient.Clients, appName, envN
 
 	asg := asgOutput.AutoScalingGroups[0]
 	result.ASGARN = aws.ToString(asg.AutoScalingGroupARN)
-	result.TargetGroupARNs = asg.TargetGroupARNs
+	result.TargetGroupARNs = append([]string(nil), asg.TargetGroupARNs...)
+	slices.Sort(result.TargetGroupARNs)
 
-	// Step 4: Get target group details (if any)
+	// Step 4: Get target group details (batched by 20 ARNs + paginated)
 	if len(result.TargetGroupARNs) > 0 {
-		tgOutput, err := clients.ELBv2.DescribeTargetGroups(ctx, &elasticloadbalancingv2.DescribeTargetGroupsInput{
-			TargetGroupArns: result.TargetGroupARNs,
-		})
+		tgs, err := describeAllTargetGroups(ctx, clients.ELBv2, result.TargetGroupARNs)
 		if err != nil {
 			return nil, fmt.Errorf("DescribeTargetGroups failed: %w", err)
 		}
 
-		// Collect TG names and LB ARNs (de-duplicated)
+		// Collect TG names aligned with sorted TargetGroupARNs and deduplicated LB ARNs
+		tgNameByARN := make(map[string]string, len(tgs))
 		lbArnSet := make(map[string]struct{})
-		for _, tg := range tgOutput.TargetGroups {
-			result.TargetGroupNames = append(result.TargetGroupNames, aws.ToString(tg.TargetGroupName))
+		for _, tg := range tgs {
+			if arn := aws.ToString(tg.TargetGroupArn); arn != "" {
+				tgNameByARN[arn] = aws.ToString(tg.TargetGroupName)
+			}
 			for _, lbArn := range tg.LoadBalancerArns {
 				lbArnSet[lbArn] = struct{}{}
 			}
+		}
+		if len(tgNameByARN) == len(result.TargetGroupARNs) {
+			for _, arn := range result.TargetGroupARNs {
+				result.TargetGroupNames = append(result.TargetGroupNames, tgNameByARN[arn])
+			}
+		} else {
+			for _, tg := range tgs {
+				result.TargetGroupNames = append(result.TargetGroupNames, aws.ToString(tg.TargetGroupName))
+			}
+			slices.Sort(result.TargetGroupNames)
 		}
 
 		for arn := range lbArnSet {
@@ -199,17 +216,15 @@ func discoverOnce(ctx context.Context, clients *awsclient.Clients, appName, envN
 		}
 		slices.Sort(result.LoadBalancerARNs)
 
-		// Step 5: Get load balancer DNS names in sorted ARN order
+		// Step 5: Get load balancer DNS names in sorted ARN order (batched by 20 ARNs + paginated)
 		if len(result.LoadBalancerARNs) > 0 {
-			lbOutput, err := clients.ELBv2.DescribeLoadBalancers(ctx, &elasticloadbalancingv2.DescribeLoadBalancersInput{
-				LoadBalancerArns: result.LoadBalancerARNs,
-			})
+			lbs, err := describeAllLoadBalancers(ctx, clients.ELBv2, result.LoadBalancerARNs)
 			if err != nil {
 				return nil, fmt.Errorf("DescribeLoadBalancers failed: %w", err)
 			}
 
-			dnsByARN := make(map[string]string, len(lbOutput.LoadBalancers))
-			for _, lb := range lbOutput.LoadBalancers {
+			dnsByARN := make(map[string]string, len(lbs))
+			for _, lb := range lbs {
 				if arn := aws.ToString(lb.LoadBalancerArn); arn != "" {
 					dnsByARN[arn] = aws.ToString(lb.DNSName)
 				}
@@ -219,9 +234,10 @@ func discoverOnce(ctx context.Context, clients *awsclient.Clients, appName, envN
 					result.LoadBalancerDNS = append(result.LoadBalancerDNS, dnsByARN[arn])
 				}
 			} else {
-				for _, lb := range lbOutput.LoadBalancers {
+				for _, lb := range lbs {
 					result.LoadBalancerDNS = append(result.LoadBalancerDNS, aws.ToString(lb.DNSName))
 				}
+				slices.Sort(result.LoadBalancerDNS)
 			}
 
 			// Step 6: Get listener ARNs for each LB (sorted ARN order, paginated, deduplicated)
@@ -278,4 +294,50 @@ func discoverOnce(ctx context.Context, clients *awsclient.Clients, appName, envN
 	}
 
 	return result, nil
+}
+
+const elbv2ARNBatchSize = 20
+
+func describeAllTargetGroups(ctx context.Context, client awsclient.ELBClient, arns []string) ([]elbv2types.TargetGroup, error) {
+	var out []elbv2types.TargetGroup
+	for batch := range slices.Chunk(arns, elbv2ARNBatchSize) {
+		var marker *string
+		for {
+			resp, err := client.DescribeTargetGroups(ctx, &elasticloadbalancingv2.DescribeTargetGroupsInput{
+				TargetGroupArns: batch,
+				Marker:          marker,
+			})
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, resp.TargetGroups...)
+			if resp.NextMarker == nil || aws.ToString(resp.NextMarker) == "" {
+				break
+			}
+			marker = resp.NextMarker
+		}
+	}
+	return out, nil
+}
+
+func describeAllLoadBalancers(ctx context.Context, client awsclient.ELBClient, arns []string) ([]elbv2types.LoadBalancer, error) {
+	var out []elbv2types.LoadBalancer
+	for batch := range slices.Chunk(arns, elbv2ARNBatchSize) {
+		var marker *string
+		for {
+			resp, err := client.DescribeLoadBalancers(ctx, &elasticloadbalancingv2.DescribeLoadBalancersInput{
+				LoadBalancerArns: batch,
+				Marker:           marker,
+			})
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, resp.LoadBalancers...)
+			if resp.NextMarker == nil || aws.ToString(resp.NextMarker) == "" {
+				break
+			}
+			marker = resp.NextMarker
+		}
+	}
+	return out, nil
 }

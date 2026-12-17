@@ -22,9 +22,10 @@ import (
 )
 
 var (
-	_ resource.Resource                = &Resource{}
-	_ resource.ResourceWithConfigure   = &Resource{}
-	_ resource.ResourceWithImportState = &Resource{}
+	_ resource.Resource                   = &Resource{}
+	_ resource.ResourceWithConfigure      = &Resource{}
+	_ resource.ResourceWithImportState    = &Resource{}
+	_ resource.ResourceWithValidateConfig = &Resource{}
 )
 
 type Resource struct {
@@ -90,6 +91,29 @@ func (r *Resource) Configure(_ context.Context, req resource.ConfigureRequest, r
 	}
 
 	r.clients = clients
+}
+
+func (r *Resource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	var config ASGMaintenancePolicyModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	if config.MinHealthyPercentage.IsNull() || config.MinHealthyPercentage.IsUnknown() ||
+		config.MaxHealthyPercentage.IsNull() || config.MaxHealthyPercentage.IsUnknown() {
+		return
+	}
+
+	minVal := config.MinHealthyPercentage.ValueInt64()
+	maxVal := config.MaxHealthyPercentage.ValueInt64()
+	if maxVal-minVal > 100 {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("max_healthy_percentage"),
+			"Invalid maintenance policy range",
+			fmt.Sprintf("[ebhelper_asg_instance_maintenance_policy] max_healthy_percentage (%d) minus min_healthy_percentage (%d) must be at most 100.", maxVal, minVal),
+		)
+	}
 }
 
 func (r *Resource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
@@ -214,7 +238,7 @@ func (r *Resource) Delete(ctx context.Context, req resource.DeleteRequest, resp 
 			MaxHealthyPercentage: aws.Int32(-1),
 		},
 	})
-	if err != nil {
+	if err != nil && !awsclient.IsASGNotFound(err) {
 		resp.Diagnostics.AddError(
 			"Failed to remove instance maintenance policy",
 			fmt.Sprintf("[ebhelper_asg_instance_maintenance_policy] delete failed for ASG %q: %s", asgName, err.Error()),

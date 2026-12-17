@@ -47,6 +47,8 @@ func TestAccASGDefaultInstanceWarmup_basic(t *testing.T) {
 	resourceName := "ebhelper_asg_default_instance_warmup.test"
 	step1Patch := acctest.Patch{acctest.Set(acctest.P("asg", "DefaultInstanceWarmup"), 120)}
 	step2Patch := acctest.Patch{acctest.Set(acctest.P("asg", "DefaultInstanceWarmup"), 180)}
+	stepZeroPatch := acctest.Patch{acctest.Set(acctest.P("asg", "DefaultInstanceWarmup"), 0)}
+	stepUnsetPatch := acctest.Patch{acctest.Set(acctest.P("asg", "DefaultInstanceWarmup"), nil)}
 
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { acctest.PreCheck(t) },
@@ -99,6 +101,22 @@ func TestAccASGDefaultInstanceWarmup_basic(t *testing.T) {
 					acctest.StateCheckMatch(t, before, capture, step2Patch),
 				},
 			},
+			{
+				Config: testAccASGDefaultInstanceWarmupConfig(target, 0),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectKnownValue(resourceName, tfjsonpath.New("warmup_seconds"), knownvalue.Int64Exact(0)),
+					stateCheckASGWarmupAWS(resourceName, clients, 0),
+					acctest.StateCheckMatch(t, before, capture, stepZeroPatch),
+				},
+			},
+			{
+				Config: testAccASGDefaultInstanceWarmupConfig(target, -1),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectKnownValue(resourceName, tfjsonpath.New("warmup_seconds"), knownvalue.Int64Exact(-1)),
+					stateCheckASGWarmupAWS(resourceName, clients, -1),
+					acctest.StateCheckMatch(t, before, capture, stepUnsetPatch),
+				},
+			},
 		},
 	})
 }
@@ -134,7 +152,11 @@ func (c asgWarmupAWS) CheckState(ctx context.Context, req statecheck.CheckStateR
 		resp.Error = fmt.Errorf("failed to describe ASG %q: %w", asgName, err)
 		return
 	}
-	if got := aws.ToInt32(asg.DefaultInstanceWarmup); got != c.want {
+	got := int32(-1)
+	if asg.DefaultInstanceWarmup != nil {
+		got = *asg.DefaultInstanceWarmup
+	}
+	if got != c.want {
 		resp.Error = fmt.Errorf("ASG %q DefaultInstanceWarmup=%d, want %d", asgName, got, c.want)
 	}
 }

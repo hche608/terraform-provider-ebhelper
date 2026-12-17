@@ -135,21 +135,21 @@ func (r *Resource) ValidateConfig(ctx context.Context, req resource.ValidateConf
 	}
 
 	// mode is "off" or "passthrough"
-	if !ma.TrustStoreARN.IsNull() {
+	if !ma.TrustStoreARN.IsNull() && !ma.TrustStoreARN.IsUnknown() {
 		resp.Diagnostics.AddAttributeError(
 			maPath.AtName("trust_store_arn"),
 			"Invalid mutual_authentication attribute",
 			fmt.Sprintf("[ebhelper_listener_attributes] trust_store_arn cannot be set when mutual_authentication.mode is %q.", mode),
 		)
 	}
-	if !ma.AdvertiseTrustStoreCaNames.IsNull() {
+	if !ma.AdvertiseTrustStoreCaNames.IsNull() && !ma.AdvertiseTrustStoreCaNames.IsUnknown() {
 		resp.Diagnostics.AddAttributeError(
 			maPath.AtName("advertise_trust_store_ca_names"),
 			"Invalid mutual_authentication attribute",
 			fmt.Sprintf("[ebhelper_listener_attributes] advertise_trust_store_ca_names cannot be set when mutual_authentication.mode is %q.", mode),
 		)
 	}
-	if !ma.IgnoreClientCertificateExpiry.IsNull() {
+	if !ma.IgnoreClientCertificateExpiry.IsNull() && !ma.IgnoreClientCertificateExpiry.IsUnknown() {
 		resp.Diagnostics.AddAttributeError(
 			maPath.AtName("ignore_client_certificate_expiry"),
 			"Invalid mutual_authentication attribute",
@@ -369,17 +369,17 @@ func readMutualAuth(remote *elbv2types.MutualAuthenticationAttributes, prior *Mu
 		out.TrustStoreARN = types.StringValue(trustARN)
 	}
 
-	// Preserve null for optional sub-fields omitted in prior config/state so
-	// AWS implicit defaults ("off", false) do not cause perpetual diffs.
-	if prior == nil || !prior.AdvertiseTrustStoreCaNames.IsNull() {
-		if remote.AdvertiseTrustStoreCaNames != "" {
-			out.AdvertiseTrustStoreCaNames = types.StringValue(string(remote.AdvertiseTrustStoreCaNames))
-		}
+	// Preserve null for optional sub-fields omitted in prior config/state (or at AWS
+	// implicit defaults "off"/false on import) so they do not cause perpetual diffs.
+	if remote.AdvertiseTrustStoreCaNames != "" &&
+		((prior != nil && !prior.AdvertiseTrustStoreCaNames.IsNull()) ||
+			(prior == nil && remote.AdvertiseTrustStoreCaNames != elbv2types.AdvertiseTrustStoreCaNamesEnumOff)) {
+		out.AdvertiseTrustStoreCaNames = types.StringValue(string(remote.AdvertiseTrustStoreCaNames))
 	}
-	if prior == nil || !prior.IgnoreClientCertificateExpiry.IsNull() {
-		if remote.IgnoreClientCertificateExpiry != nil {
-			out.IgnoreClientCertificateExpiry = types.BoolValue(*remote.IgnoreClientCertificateExpiry)
-		}
+	if remote.IgnoreClientCertificateExpiry != nil &&
+		((prior != nil && !prior.IgnoreClientCertificateExpiry.IsNull()) ||
+			(prior == nil && *remote.IgnoreClientCertificateExpiry)) {
+		out.IgnoreClientCertificateExpiry = types.BoolValue(*remote.IgnoreClientCertificateExpiry)
 	}
 
 	return out

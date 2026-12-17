@@ -32,7 +32,7 @@ resource "ebhelper_asg_warm_pool" "app" {
 ### Optional
 
 - `force_delete` (Boolean) Whether destroying this resource force-deletes the warm pool and all its instances. Defaults to `true`.
-- `max_group_prepared_capacity` (Number) Maximum number of instances allowed in the warm pool or in any state except `Terminated` for the ASG. Set to `-1` to clear a previously set value.
+- `max_group_prepared_capacity` (Number) Maximum number of instances allowed in the warm pool or in any state except `Terminated` for the ASG. Omit or set to `-1` to clear a previously set value.
 - `min_size` (Number) Minimum number of instances to maintain in the warm pool. Defaults to `0`.
 - `pool_state` (String) Instance state to transition to after lifecycle actions complete (`Stopped`, `Running`, or `Hibernated`). Defaults to `Stopped`.
 - `reuse_on_scale_in` (Boolean) Whether instances in the ASG can be returned to the warm pool on scale-in. Defaults to `false`.

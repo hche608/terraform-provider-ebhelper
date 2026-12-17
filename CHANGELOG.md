@@ -27,6 +27,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `awsclient`: wire `assume_role.session_name` into `stscreds.AssumeRoleOptions.RoleSessionName` and ignore missing ASGs in `asg_*` `Delete()` methods
+- `ebhelper_asg_default_instance_warmup`: map AWS `nil` `DefaultInstanceWarmup` to `-1` in `Read()` to prevent drift
+- `ebhelper_asg_warm_pool`: preserve `-1` for `max_group_prepared_capacity` when AWS returns `nil`, add `deleteWaitTimeout`, and ignore missing ASGs in `Delete()` / polling
+- `ebhelper_asg_metrics_collection`: remove state instead of writing an empty set when all-metrics mode finds 0 enabled metrics
+- `ebhelper_listener_attributes`: skip unknown values in `ValidateConfig` and keep AWS implicit defaults (`"off"`, `false`) null on `ImportState`
+- `ebhelper_asg_instance_maintenance_policy`: enforce `max_healthy_percentage - min_healthy_percentage <= 100` in `ValidateConfig`
+- `ebhelper_environment_info`: sort discovered slices deterministically, batch/paginate `DescribeTargetGroups` and `DescribeLoadBalancers`, and bound polling sleep by remaining deadline
+- `ebhelper_lb_attributes` / `ebhelper_alb_attributes` / `ebhelper_target_group_attributes`: fix ALB/NLB attribute docs, examples, and existing-NLB acceptance test skip guards
 - Resource audit fixes, unit tests, and documentation updates
 - CI and GoReleaser v2 release workflow fixes
 

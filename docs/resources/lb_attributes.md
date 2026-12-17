@@ -13,20 +13,21 @@ Only tracks attributes specified in configuration — AWS default attributes are
 
 ## ALB vs NLB Attribute Differences
 
-- **Shared attributes (ALB & NLB)**: `access_logs.s3.enabled`, `access_logs.s3.bucket`, `access_logs.s3.prefix`, `deletion_protection.enabled`, `dns_record.client_routing_policy`, `load_balancing.cross_zone.enabled`.
+- **Shared attributes (ALB & NLB)**: `access_logs.s3.enabled`, `access_logs.s3.bucket`, `access_logs.s3.prefix`, `deletion_protection.enabled`, `load_balancing.cross_zone.enabled`, `zonal_shift.config.enabled`.
   - **`load_balancing.cross_zone.enabled`**: On **NLB**, defaults to `"false"` and can be toggled between `"true"` and `"false"`. On **ALB**, cross-zone load balancing is always `"true"` (AWS does not allow disabling it on an ALB; use `ebhelper_target_group_attributes` if you need per-target-group control).
-- **NLB-specific attributes**: `zonal_shift.config.enabled` (availability zone zonal shift).
+- **NLB-specific attributes**: `dns_record.client_routing_policy`, `secondary_ips.auto_assigned.per_subnet`.
 - **ALB-specific attributes**: `idle_timeout.timeout_seconds`, `routing.http2.enabled`, `routing.http.drop_invalid_header_fields.enabled`, `routing.http.xff_client_port.enabled`, `routing.http.x_amzn_tls_version_and_cipher_suite.enabled`, `routing.http.desync_mitigation_mode`, `waf.fail_open.enabled`.
 
 ## Example Usage
 
 ```terraform
-# Network Load Balancer (NLB): enable cross-zone load balancing
+# Network Load Balancer (NLB): enable cross-zone load balancing & client routing policy
 resource "ebhelper_lb_attributes" "nlb" {
   load_balancer_arn = ebhelper_environment_info.app.load_balancer_arns[0]
 
   attributes = {
     "load_balancing.cross_zone.enabled" = "true"
+    "dns_record.client_routing_policy"  = "any_availability_zone"
   }
 }
 
@@ -38,7 +39,6 @@ resource "ebhelper_lb_attributes" "alb" {
     "idle_timeout.timeout_seconds"                             = "120"
     "routing.http.xff_client_port.enabled"                     = "true"
     "routing.http.x_amzn_tls_version_and_cipher_suite.enabled" = "true"
-    "dns_record.client_routing_policy"                         = "any_availability_zone"
   }
 }
 ```

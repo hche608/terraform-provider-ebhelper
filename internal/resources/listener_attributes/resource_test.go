@@ -12,6 +12,8 @@ import (
 	"github.com/aws/smithy-go"
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	tfresource "github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hche608/terraform-provider-ebhelper/internal/awsclient"
@@ -424,6 +426,81 @@ func TestListenerAttributes_ReadAPIErrorFailsAndPreservesState(t *testing.T) {
 				Config:      cfg,
 				PlanOnly:    true,
 				ExpectError: regexp.MustCompile(`Failed to read Listener`),
+			},
+		},
+	})
+}
+
+func TestListenerAttributes_ValidateConfig_UnknownVarNoFalseError(t *testing.T) {
+	mockELB := new(mocks.MockELBClient)
+	mockELB.On("ModifyListener", mock.Anything, mock.Anything, mock.Anything).
+		Return(&elasticloadbalancingv2.ModifyListenerOutput{}, nil)
+	mockELB.On("DescribeListeners", mock.Anything, mock.Anything, mock.Anything).
+		Return(&elasticloadbalancingv2.DescribeListenersOutput{
+			Listeners: []elbv2types.Listener{{
+				ListenerArn:          aws.String(testListenerARN),
+				MutualAuthentication: &elbv2types.MutualAuthenticationAttributes{Mode: aws.String("off")},
+			}},
+		}, nil)
+
+	ctx := context.Background()
+	r := listener_attributes.NewResource()
+	schemaResp := &resource.SchemaResponse{}
+	r.Schema(ctx, resource.SchemaRequest{}, schemaResp)
+
+	// Simulate an unknown variable passed to optional mutual_authentication fields when mode="off"
+	state := tfsdk.State{Schema: schemaResp.Schema}
+	diags := state.Set(ctx, listener_attributes.ListenerAttributesModel{
+		ListenerARN: types.StringValue(testListenerARN),
+		MutualAuthentication: &listener_attributes.MutualAuthenticationModel{
+			Mode:                          types.StringValue("off"),
+			TrustStoreARN:                 types.StringUnknown(),
+			AdvertiseTrustStoreCaNames:    types.StringUnknown(),
+			IgnoreClientCertificateExpiry: types.BoolUnknown(),
+		},
+	})
+	assert.False(t, diags.HasError())
+	cfg := tfsdk.Config{Schema: schemaResp.Schema, Raw: state.Raw}
+
+	valResp := &resource.ValidateConfigResponse{}
+	r.(resource.ResourceWithValidateConfig).ValidateConfig(ctx, resource.ValidateConfigRequest{Config: cfg}, valResp)
+	assert.False(t, valResp.Diagnostics.HasError())
+}
+
+func TestListenerAttributes_MutualAuth_VerifyImportOmitsDefaults(t *testing.T) {
+	mockELB := new(mocks.MockELBClient)
+	mockELB.On("ModifyListener", mock.Anything, mock.Anything, mock.Anything).
+		Return(&elasticloadbalancingv2.ModifyListenerOutput{}, nil)
+	mockELB.On("DescribeListeners", mock.Anything, mock.Anything, mock.Anything).
+		Return(&elasticloadbalancingv2.DescribeListenersOutput{
+			Listeners: []elbv2types.Listener{{
+				ListenerArn: aws.String(testListenerARN),
+				MutualAuthentication: &elbv2types.MutualAuthenticationAttributes{
+					Mode:                          aws.String("verify"),
+					TrustStoreArn:                 aws.String(testTrustStoreARN),
+					AdvertiseTrustStoreCaNames:    elbv2types.AdvertiseTrustStoreCaNamesEnumOff,
+					IgnoreClientCertificateExpiry: aws.Bool(false),
+				},
+			}},
+		}, nil)
+
+	tfresource.UnitTest(t, tfresource.TestCase{
+		ProtoV6ProviderFactories: providerFactories(mockELB),
+		Steps: []tfresource.TestStep{
+			{
+				Config: fmt.Sprintf(`resource "ebhelper_listener_attributes" "test" {
+  listener_arn = %q
+  mutual_authentication = {
+    mode            = "verify"
+    trust_store_arn = %q
+  }
+}`, testListenerARN, testTrustStoreARN),
+			},
+			{
+				ResourceName:      "ebhelper_listener_attributes.test",
+				ImportState:       true,
+				ImportStateId:     testListenerARN,
+				ImportStateVerify: true,
 			},
 		},
 	})

@@ -220,7 +220,7 @@ func (r *Resource) Delete(ctx context.Context, req resource.DeleteRequest, resp 
 		AutoScalingGroupName: aws.String(asgName),
 		TerminationPolicies:  []string{"Default"},
 	})
-	if err != nil {
+	if err != nil && !awsclient.IsASGNotFound(err) {
 		resp.Diagnostics.AddError(
 			"Failed to reset ASG termination policies",
 			fmt.Sprintf("[ebhelper_asg_termination_policy] delete failed for ASG %q: %s", asgName, err.Error()),

@@ -27,8 +27,8 @@ import (
 func TestAccTargetGroupAttributes_existingNLB(t *testing.T) {
 	acctest.PreCheck(t)
 	target := acctest.ResolveEBTarget(t)
-	if !target.Existing {
-		t.Skip("existing EB environment required for TestAccTargetGroupAttributes_existingNLB")
+	if !target.Existing || target.LBType != "network" {
+		t.Skipf("existing NLB EB environment required for TestAccTargetGroupAttributes_existingNLB (existing=%v, lb_type=%q)", target.Existing, target.LBType)
 	}
 
 	clients := acctest.NewAWSClients(t)

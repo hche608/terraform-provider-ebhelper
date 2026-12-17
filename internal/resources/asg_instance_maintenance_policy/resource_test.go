@@ -12,6 +12,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	tfresource "github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hche608/terraform-provider-ebhelper/internal/awsclient"
@@ -341,8 +343,8 @@ func TestUnitUpdate_APIError(t *testing.T) {
 			{
 				Config: `resource "ebhelper_asg_instance_maintenance_policy" "test" {
   asg_name               = "test-asg"
-  min_healthy_percentage = 50
-  max_healthy_percentage = 200
+  min_healthy_percentage = 80
+  max_healthy_percentage = 150
 }`,
 				ExpectError: regexp.MustCompile(`Failed to update instance maintenance policy`),
 			},
@@ -390,45 +392,48 @@ func TestUnitDelete_RemovesPolicy(t *testing.T) {
 }
 
 func TestUnitDelete_APIError_ExercisesPath(t *testing.T) {
-	// This test verifies the Delete code path is exercised during teardown.
-	// The testing framework reports destroy errors but doesn't fail the test step.
-	// We verify coverage by checking the mock was called with -1 values.
 	mockASG := new(mocks.MockASGClient)
-	mockASG.On("UpdateAutoScalingGroup", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.UpdateAutoScalingGroupOutput{}, nil)
-	mockASG.On("DescribeAutoScalingGroups", mock.Anything, mock.Anything, mock.Anything).Return(&autoscaling.DescribeAutoScalingGroupsOutput{
-		AutoScalingGroups: []asgtypes.AutoScalingGroup{{
-			AutoScalingGroupName: aws.String("test-asg"),
-			InstanceMaintenancePolicy: &asgtypes.InstanceMaintenancePolicy{
-				MinHealthyPercentage: aws.Int32(90),
-				MaxHealthyPercentage: aws.Int32(120),
-			},
-		}},
-	}, nil)
+	mockASG.On("UpdateAutoScalingGroup", mock.Anything, mock.Anything, mock.Anything).
+		Return(nil, fmt.Errorf("ServiceUnavailable"))
+
+	ctx := context.Background()
+	r := asg_instance_maintenance_policy.NewResource()
+	r.(resource.ResourceWithConfigure).Configure(ctx, resource.ConfigureRequest{
+		ProviderData: &awsclient.Clients{AutoScaling: mockASG},
+	}, &resource.ConfigureResponse{})
+
+	schemaResp := &resource.SchemaResponse{}
+	r.Schema(ctx, resource.SchemaRequest{}, schemaResp)
+
+	state := tfsdk.State{Schema: schemaResp.Schema}
+	diags := state.Set(ctx, asg_instance_maintenance_policy.ASGMaintenancePolicyModel{
+		ID:                   types.StringValue("test-asg"),
+		ASGName:              types.StringValue("test-asg"),
+		MinHealthyPercentage: types.Int64Value(90),
+		MaxHealthyPercentage: types.Int64Value(120),
+	})
+	require.False(t, diags.HasError())
+
+	delResp := &resource.DeleteResponse{}
+	r.Delete(ctx, resource.DeleteRequest{State: state}, delResp)
+	assert.True(t, delResp.Diagnostics.HasError())
+	assert.Contains(t, delResp.Diagnostics.Errors()[0].Detail(), "ServiceUnavailable")
+}
+
+func TestUnitValidation_SpreadTooWide(t *testing.T) {
+	mockASG := new(mocks.MockASGClient)
 
 	tfresource.UnitTest(t, tfresource.TestCase{
 		ProtoV6ProviderFactories: testProviderFactories(mockASG),
 		Steps: []tfresource.TestStep{{
 			Config: `resource "ebhelper_asg_instance_maintenance_policy" "test" {
   asg_name               = "test-asg"
-  min_healthy_percentage = 90
-  max_healthy_percentage = 120
+  min_healthy_percentage = 50
+  max_healthy_percentage = 200
 }`,
+			ExpectError: regexp.MustCompile(`Invalid maintenance policy range`),
 		}},
 	})
-
-	// Verify Delete was called with -1/-1 (the delete invocation)
-	var deleteCall *autoscaling.UpdateAutoScalingGroupInput
-	for _, c := range mockASG.Calls {
-		if c.Method == "UpdateAutoScalingGroup" {
-			input := c.Arguments.Get(1).(*autoscaling.UpdateAutoScalingGroupInput)
-			if input.InstanceMaintenancePolicy != nil &&
-				aws.ToInt32(input.InstanceMaintenancePolicy.MinHealthyPercentage) == -1 {
-				deleteCall = input
-			}
-		}
-	}
-	require.NotNil(t, deleteCall, "expected delete to call UpdateAutoScalingGroup with -1 values")
-	assert.Equal(t, int32(-1), aws.ToInt32(deleteCall.InstanceMaintenancePolicy.MaxHealthyPercentage))
 }
 
 func TestUnitValidation_MinHealthyTooHigh(t *testing.T) {

@@ -207,7 +207,7 @@ func (r *Resource) Delete(ctx context.Context, req resource.DeleteRequest, resp 
 		HealthCheckType:        aws.String("EC2"),
 		HealthCheckGracePeriod: aws.Int32(300),
 	})
-	if err != nil {
+	if err != nil && !awsclient.IsASGNotFound(err) {
 		resp.Diagnostics.AddError(
 			"Failed to reset ASG health check",
 			fmt.Sprintf("[ebhelper_asg_health_check] delete failed for ASG %q: %s", asgName, err.Error()),
