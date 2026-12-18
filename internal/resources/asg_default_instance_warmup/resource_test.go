@@ -64,7 +64,7 @@ func TestASGDefaultInstanceWarmup_CRUDImportAndValidation(t *testing.T) {
 		Return(&autoscaling.DescribeAutoScalingGroupsOutput{
 			AutoScalingGroups: []asgtypes.AutoScalingGroup{{
 				AutoScalingGroupName:  aws.String("test-asg"),
-				DefaultInstanceWarmup: aws.Int32(-1),
+				DefaultInstanceWarmup: nil,
 			}},
 		}, nil)
 

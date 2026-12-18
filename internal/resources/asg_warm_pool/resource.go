@@ -34,6 +34,7 @@ var (
 var (
 	pollInterval      = 2 * time.Second
 	createWaitTimeout = 2 * time.Minute
+	deleteWaitTimeout = 5 * time.Minute
 )
 
 type Resource struct {
@@ -85,7 +86,7 @@ func (r *Resource) Schema(_ context.Context, _ resource.SchemaRequest, resp *res
 				},
 			},
 			"max_group_prepared_capacity": schema.Int64Attribute{
-				Description: "Maximum number of instances allowed in the warm pool or in any state except `Terminated` for the ASG. Set to `-1` to clear a previously set value.",
+				Description: "Maximum number of instances allowed in the warm pool or in any state except `Terminated` for the ASG. Omit or set to `-1` to clear a previously set value.",
 				Optional:    true,
 				Validators: []validator.Int64{
 					int64validator.AtLeast(-1),
@@ -210,6 +211,9 @@ func (r *Resource) Read(ctx context.Context, req resource.ReadRequest, resp *res
 	state.MinSize = types.Int64Value(int64(aws.ToInt32(wp.MinSize)))
 	if wp.MaxGroupPreparedCapacity != nil {
 		state.MaxGroupPreparedCapacity = types.Int64Value(int64(*wp.MaxGroupPreparedCapacity))
+	} else if !state.MaxGroupPreparedCapacity.IsNull() && state.MaxGroupPreparedCapacity.ValueInt64() == -1 {
+		// AWS clears MaxGroupPreparedCapacity to nil when -1 is sent; preserve -1 to avoid drift.
+		state.MaxGroupPreparedCapacity = types.Int64Value(-1)
 	} else {
 		state.MaxGroupPreparedCapacity = types.Int64Null()
 	}
@@ -281,6 +285,9 @@ func (r *Resource) Delete(ctx context.Context, req resource.DeleteRequest, resp 
 		AutoScalingGroupName: aws.String(asgName),
 		ForceDelete:          aws.Bool(forceDelete),
 	}); err != nil {
+		if awsclient.IsASGNotFound(err) {
+			return
+		}
 		resp.Diagnostics.AddError(
 			"Failed to delete ASG warm pool",
 			fmt.Sprintf("[ebhelper_asg_warm_pool] delete failed for ASG %q: %s", asgName, err.Error()),
@@ -289,7 +296,9 @@ func (r *Resource) Delete(ctx context.Context, req resource.DeleteRequest, resp 
 	}
 
 	// DeleteWarmPool is async and leaves Status=PendingDelete briefly; wait until completely gone.
-	if err := r.waitUntilWarmPoolGone(ctx, asgName); err != nil {
+	waitCtx, cancel := context.WithTimeout(ctx, deleteWaitTimeout)
+	defer cancel()
+	if err := r.waitUntilWarmPoolGone(waitCtx, asgName); err != nil {
 		resp.Diagnostics.AddError(
 			"Failed waiting for ASG warm pool deletion",
 			fmt.Sprintf("[ebhelper_asg_warm_pool] delete wait failed for ASG %q: %s", asgName, err.Error()),
@@ -320,6 +329,9 @@ func (r *Resource) waitUntilWarmPoolGone(ctx context.Context, asgName string) er
 			AutoScalingGroupName: aws.String(asgName),
 		})
 		if err != nil {
+			if awsclient.IsASGNotFound(err) {
+				return nil
+			}
 			return err
 		}
 		if out.WarmPoolConfiguration == nil {

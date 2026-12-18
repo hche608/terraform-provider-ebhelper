@@ -265,7 +265,7 @@ func (r *Resource) Delete(ctx context.Context, req resource.DeleteRequest, resp 
 		CapacityReservationSpecification: &asgtypes.CapacityReservationSpecification{
 			CapacityReservationPreference: asgtypes.CapacityReservationPreferenceDefault,
 		},
-	}); err != nil {
+	}); err != nil && !awsclient.IsASGNotFound(err) {
 		resp.Diagnostics.AddError(
 			"Failed to reset ASG capacity reservation specification",
 			fmt.Sprintf("[ebhelper_asg_capacity_reservation_specification] delete failed for ASG %q: %s", asgName, err.Error()),

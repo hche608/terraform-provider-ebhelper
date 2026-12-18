@@ -191,7 +191,7 @@ func (r *Resource) Delete(ctx context.Context, req resource.DeleteRequest, resp 
 		AvailabilityZoneDistribution: &asgtypes.AvailabilityZoneDistribution{
 			CapacityDistributionStrategy: asgtypes.CapacityDistributionStrategyBalancedBestEffort,
 		},
-	}); err != nil {
+	}); err != nil && !awsclient.IsASGNotFound(err) {
 		resp.Diagnostics.AddError(
 			"Failed to reset ASG availability zone distribution",
 			fmt.Sprintf("[ebhelper_asg_availability_zone_distribution] delete failed for ASG %q: %s", asgName, err.Error()),

@@ -143,7 +143,11 @@ func (r *Resource) Read(ctx context.Context, req resource.ReadRequest, resp *res
 
 	asg := output.AutoScalingGroups[0]
 
-	state.WarmupSeconds = types.Int64Value(int64(aws.ToInt32(asg.DefaultInstanceWarmup)))
+	if asg.DefaultInstanceWarmup == nil {
+		state.WarmupSeconds = types.Int64Value(-1)
+	} else {
+		state.WarmupSeconds = types.Int64Value(int64(*asg.DefaultInstanceWarmup))
+	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
@@ -191,7 +195,7 @@ func (r *Resource) Delete(ctx context.Context, req resource.DeleteRequest, resp 
 		AutoScalingGroupName:  aws.String(asgName),
 		DefaultInstanceWarmup: aws.Int32(-1),
 	})
-	if err != nil {
+	if err != nil && !awsclient.IsASGNotFound(err) {
 		resp.Diagnostics.AddError(
 			"Failed to reset ASG default instance warmup",
 			fmt.Sprintf("[ebhelper_asg_default_instance_warmup] delete failed for ASG %q: %s", asgName, err.Error()),

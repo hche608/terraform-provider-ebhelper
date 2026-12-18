@@ -57,7 +57,7 @@ func (p *EbhelperProvider) Metadata(_ context.Context, _ provider.MetadataReques
 
 func (p *EbhelperProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *provider.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "The ebhelper provider discovers AWS Elastic Beanstalk environment infrastructure and manages ASG settings that EB does not expose through Terraform.",
+		Description: "The ebhelper provider discovers AWS Elastic Beanstalk environment infrastructure and manages ASG, ALB, Target Group, and Listener settings that EB does not expose through Terraform.",
 		Attributes: map[string]schema.Attribute{
 			"region": schema.StringAttribute{
 				Description: "AWS region for API calls. Uses the default AWS credential chain if not specified.",

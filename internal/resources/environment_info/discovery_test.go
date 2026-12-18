@@ -280,7 +280,7 @@ func TestDiscover_MultipleASGs_SelectsFirst(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "asg-primary", result.ASGName)
-	assert.Equal(t, []string{"asg-primary", "asg-immutable-temp"}, result.AllASGNames)
+	assert.Equal(t, []string{"asg-immutable-temp", "asg-primary"}, result.AllASGNames)
 
 	mockEB.AssertExpectations(t)
 	mockASG.AssertExpectations(t)
@@ -903,4 +903,85 @@ func TestDiscover_ContextCancellation(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cancelled")
+}
+
+func TestDiscover_SortingPaginationAndBatching(t *testing.T) {
+	ctx := context.Background()
+	mockEB := new(mocks.MockEBClient)
+	mockASG := new(mocks.MockASGClient)
+	mockELB := new(mocks.MockELBClient)
+	clients := &awsclient.Clients{
+		ElasticBeanstalk: mockEB,
+		AutoScaling:      mockASG,
+		ELBv2:            mockELB,
+	}
+
+	// 21 Target Group ARNs (unsorted) -> requires 2 batches (20 + 1)
+	tgARNs := make([]string, 21)
+	for i := 0; i < 21; i++ {
+		tgARNs[i] = fmt.Sprintf("arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:targetgroup/tg-%02d/abc", 20-i)
+	}
+
+	mockEB.On("DescribeEnvironments", ctx, mock.Anything, mock.Anything).Return(&elasticbeanstalk.DescribeEnvironmentsOutput{
+		Environments: []ebtypes.EnvironmentDescription{{
+			EnvironmentId: aws.String("e-batch"),
+			HealthStatus:  ebtypes.EnvironmentHealthStatusOk,
+		}},
+	}, nil)
+	mockEB.On("DescribeEnvironmentResources", ctx, mock.Anything, mock.Anything).Return(&elasticbeanstalk.DescribeEnvironmentResourcesOutput{
+		EnvironmentResources: &ebtypes.EnvironmentResourceDescription{
+			AutoScalingGroups: []ebtypes.AutoScalingGroup{{Name: aws.String("asg-1")}},
+			Instances:         []ebtypes.Instance{{Id: aws.String("i-bbb")}, {Id: aws.String("i-aaa")}},
+		},
+	}, nil)
+	mockASG.On("DescribeAutoScalingGroups", ctx, mock.Anything, mock.Anything).Return(&autoscaling.DescribeAutoScalingGroupsOutput{
+		AutoScalingGroups: []asgtypes.AutoScalingGroup{{
+			AutoScalingGroupName: aws.String("asg-1"),
+			TargetGroupARNs:      tgARNs,
+		}},
+	}, nil)
+
+	// Batch 1 (20 ARNs) with NextMarker -> page 2 -> Batch 2 (1 ARN)
+	var tgBatchSizes []int
+	mockELB.On("DescribeTargetGroups", ctx, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			in := args.Get(1).(*elasticloadbalancingv2.DescribeTargetGroupsInput)
+			tgBatchSizes = append(tgBatchSizes, len(in.TargetGroupArns))
+		}).
+		Return(&elasticloadbalancingv2.DescribeTargetGroupsOutput{
+			TargetGroups: []elbtypes.TargetGroup{{
+				TargetGroupArn:   aws.String("arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:targetgroup/tg-00/abc"),
+				TargetGroupName:  aws.String("tg-00"),
+				LoadBalancerArns: []string{"arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:loadbalancer/app/lb-1/111"},
+			}},
+			NextMarker: aws.String("m1"),
+		}, nil).Once()
+
+	mockELB.On("DescribeTargetGroups", ctx, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			in := args.Get(1).(*elasticloadbalancingv2.DescribeTargetGroupsInput)
+			tgBatchSizes = append(tgBatchSizes, len(in.TargetGroupArns))
+		}).
+		Return(&elasticloadbalancingv2.DescribeTargetGroupsOutput{
+			TargetGroups: []elbtypes.TargetGroup{{
+				TargetGroupArn:   aws.String("arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:targetgroup/tg-20/abc"),
+				TargetGroupName:  aws.String("tg-20"),
+				LoadBalancerArns: []string{"arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:loadbalancer/app/lb-1/111"},
+			}},
+		}, nil).Twice()
+
+	mockELB.On("DescribeLoadBalancers", ctx, mock.Anything, mock.Anything).Return(&elasticloadbalancingv2.DescribeLoadBalancersOutput{
+		LoadBalancers: []elbtypes.LoadBalancer{{
+			LoadBalancerArn: aws.String("arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:loadbalancer/app/lb-1/111"),
+			DNSName:         aws.String("lb-1.example.com"),
+		}},
+	}, nil)
+	mockELB.On("DescribeListeners", ctx, mock.Anything, mock.Anything).Return(&elasticloadbalancingv2.DescribeListenersOutput{}, nil)
+
+	result, err := Discover(ctx, clients, "my-app", "batch-env", 100*time.Millisecond, 2*time.Second)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"i-aaa", "i-bbb"}, result.InstanceIDs)
+	assert.Equal(t, "arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:targetgroup/tg-00/abc", result.TargetGroupARNs[0])
+	assert.Equal(t, "arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:targetgroup/tg-20/abc", result.TargetGroupARNs[20])
+	assert.Equal(t, []int{20, 20, 1}, tgBatchSizes)
 }

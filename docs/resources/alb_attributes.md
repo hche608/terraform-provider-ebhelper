@@ -21,7 +21,7 @@ resource "ebhelper_alb_attributes" "app" {
 
   attributes = {
     "routing.http.xff_client_port.enabled"                     = "true"
-    "dns_record.client_routing_policy"                         = "any_availability_zone"
+    "idle_timeout.timeout_seconds"                             = "120"
     "routing.http.x_amzn_tls_version_and_cipher_suite.enabled" = "true"
   }
 }

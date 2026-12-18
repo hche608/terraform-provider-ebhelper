@@ -26,8 +26,8 @@ import (
 func TestAccLBAttributes_existingNLB(t *testing.T) {
 	acctest.PreCheck(t)
 	target := acctest.ResolveEBTarget(t)
-	if !target.Existing || target.LBARN == "" {
-		t.Skip("existing EB environment with Load Balancer required for TestAccLBAttributes_existingNLB")
+	if !target.Existing || target.LBARN == "" || target.LBType != "network" {
+		t.Skipf("existing NLB EB environment required for TestAccLBAttributes_existingNLB (existing=%v, lb_type=%q)", target.Existing, target.LBType)
 	}
 
 	clients := acctest.NewAWSClients(t)

@@ -11,6 +11,8 @@ import (
 	asgtypes "github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	tfresource "github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hche608/terraform-provider-ebhelper/internal/awsclient"
@@ -201,5 +203,146 @@ func TestASGWarmPool_APIError(t *testing.T) {
 }`,
 			ExpectError: regexp.MustCompile(`Failed to create ASG warm pool`),
 		}},
+	})
+}
+
+func TestASGWarmPool_ClearMaxCapacityWithMinusOne(t *testing.T) {
+	mockASG := new(mocks.MockASGClient)
+	mockASG.On("PutWarmPool", mock.Anything, mock.Anything, mock.Anything).
+		Return(&autoscaling.PutWarmPoolOutput{}, nil)
+	mockASG.On("DeleteWarmPool", mock.Anything, mock.Anything, mock.Anything).
+		Return(&autoscaling.DeleteWarmPoolOutput{}, nil)
+
+	// Pre-create check: none
+	mockASG.On("DescribeWarmPool", mock.Anything, mock.Anything, mock.Anything).
+		Return(&autoscaling.DescribeWarmPoolOutput{}, nil).Once()
+
+	// Post-create refresh + pre-plan refresh: AWS returns nil MaxGroupPreparedCapacity after -1
+	mockASG.On("DescribeWarmPool", mock.Anything, mock.Anything, mock.Anything).
+		Return(&autoscaling.DescribeWarmPoolOutput{
+			WarmPoolConfiguration: &asgtypes.WarmPoolConfiguration{
+				PoolState:                asgtypes.WarmPoolStateStopped,
+				MinSize:                  aws.Int32(0),
+				MaxGroupPreparedCapacity: nil,
+				InstanceReusePolicy:      &asgtypes.InstanceReusePolicy{ReuseOnScaleIn: aws.Bool(false)},
+			},
+		}, nil).Times(2)
+
+	// Delete poll
+	mockASG.On("DescribeWarmPool", mock.Anything, mock.Anything, mock.Anything).
+		Return(&autoscaling.DescribeWarmPoolOutput{}, nil)
+
+	cfg := `resource "ebhelper_asg_warm_pool" "test" {
+  asg_name                    = "test-asg"
+  max_group_prepared_capacity = -1
+}`
+
+	tfresource.UnitTest(t, tfresource.TestCase{
+		ProtoV6ProviderFactories: providerFactories(mockASG),
+		Steps: []tfresource.TestStep{
+			{
+				Config: cfg,
+				Check:  tfresource.TestCheckResourceAttr("ebhelper_asg_warm_pool.test", "max_group_prepared_capacity", "-1"),
+			},
+			{
+				Config:   cfg,
+				PlanOnly: true,
+			},
+		},
+	})
+}
+
+func TestASGWarmPool_DeleteMissingASGAndPendingDeletePolling(t *testing.T) {
+	t.Run("delete ignores missing ASG", func(t *testing.T) {
+		mockASG := new(mocks.MockASGClient)
+		mockASG.On("DeleteWarmPool", mock.Anything, mock.Anything, mock.Anything).
+			Return(nil, fmt.Errorf("ValidationError: AutoScalingGroup name not found"))
+
+		ctx := context.Background()
+		r := asg_warm_pool.NewResource()
+		r.(resource.ResourceWithConfigure).Configure(ctx, resource.ConfigureRequest{
+			ProviderData: &awsclient.Clients{AutoScaling: mockASG},
+		}, &resource.ConfigureResponse{})
+
+		schemaResp := &resource.SchemaResponse{}
+		r.Schema(ctx, resource.SchemaRequest{}, schemaResp)
+
+		state := tfsdk.State{Schema: schemaResp.Schema}
+		diags := state.Set(ctx, asg_warm_pool.ASGWarmPoolModel{
+			ID:          types.StringValue("missing-asg"),
+			ASGName:     types.StringValue("missing-asg"),
+			PoolState:   types.StringValue("Stopped"),
+			MinSize:     types.Int64Value(0),
+			ForceDelete: types.BoolValue(true),
+		})
+		assert.False(t, diags.HasError())
+
+		delResp := &resource.DeleteResponse{}
+		r.Delete(ctx, resource.DeleteRequest{State: state}, delResp)
+		assert.False(t, delResp.Diagnostics.HasError())
+	})
+
+	t.Run("delete surfaces API error", func(t *testing.T) {
+		mockASG := new(mocks.MockASGClient)
+		mockASG.On("DeleteWarmPool", mock.Anything, mock.Anything, mock.Anything).
+			Return(nil, fmt.Errorf("AccessDenied"))
+
+		ctx := context.Background()
+		r := asg_warm_pool.NewResource()
+		r.(resource.ResourceWithConfigure).Configure(ctx, resource.ConfigureRequest{
+			ProviderData: &awsclient.Clients{AutoScaling: mockASG},
+		}, &resource.ConfigureResponse{})
+
+		schemaResp := &resource.SchemaResponse{}
+		r.Schema(ctx, resource.SchemaRequest{}, schemaResp)
+
+		state := tfsdk.State{Schema: schemaResp.Schema}
+		diags := state.Set(ctx, asg_warm_pool.ASGWarmPoolModel{
+			ID:          types.StringValue("test-asg"),
+			ASGName:     types.StringValue("test-asg"),
+			PoolState:   types.StringValue("Stopped"),
+			MinSize:     types.Int64Value(0),
+			ForceDelete: types.BoolValue(true),
+		})
+		assert.False(t, diags.HasError())
+
+		delResp := &resource.DeleteResponse{}
+		r.Delete(ctx, resource.DeleteRequest{State: state}, delResp)
+		assert.True(t, delResp.Diagnostics.HasError())
+		assert.Contains(t, delResp.Diagnostics.Errors()[0].Detail(), "AccessDenied")
+	})
+
+	t.Run("delete polls PendingDelete until gone", func(t *testing.T) {
+		mockASG := new(mocks.MockASGClient)
+		mockASG.On("PutWarmPool", mock.Anything, mock.Anything, mock.Anything).
+			Return(&autoscaling.PutWarmPoolOutput{}, nil)
+		mockASG.On("DeleteWarmPool", mock.Anything, mock.Anything, mock.Anything).
+			Return(&autoscaling.DeleteWarmPoolOutput{}, nil)
+		mockASG.On("DescribeWarmPool", mock.Anything, mock.Anything, mock.Anything).
+			Return(&autoscaling.DescribeWarmPoolOutput{}, nil).Once()
+		mockASG.On("DescribeWarmPool", mock.Anything, mock.Anything, mock.Anything).
+			Return(&autoscaling.DescribeWarmPoolOutput{
+				WarmPoolConfiguration: &asgtypes.WarmPoolConfiguration{
+					PoolState: asgtypes.WarmPoolStateStopped,
+					MinSize:   aws.Int32(0),
+				},
+			}, nil).Once()
+		mockASG.On("DescribeWarmPool", mock.Anything, mock.Anything, mock.Anything).
+			Return(&autoscaling.DescribeWarmPoolOutput{
+				WarmPoolConfiguration: &asgtypes.WarmPoolConfiguration{
+					Status: asgtypes.WarmPoolStatusPendingDelete,
+				},
+			}, nil).Once()
+		mockASG.On("DescribeWarmPool", mock.Anything, mock.Anything, mock.Anything).
+			Return(&autoscaling.DescribeWarmPoolOutput{}, nil)
+
+		tfresource.UnitTest(t, tfresource.TestCase{
+			ProtoV6ProviderFactories: providerFactories(mockASG),
+			Steps: []tfresource.TestStep{{
+				Config: `resource "ebhelper_asg_warm_pool" "test" {
+  asg_name = "test-asg"
+}`,
+			}},
+		})
 	})
 }

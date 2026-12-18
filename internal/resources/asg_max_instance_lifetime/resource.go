@@ -190,7 +190,7 @@ func (r *Resource) Delete(ctx context.Context, req resource.DeleteRequest, resp 
 		AutoScalingGroupName: aws.String(asgName),
 		MaxInstanceLifetime:  aws.Int32(0),
 	})
-	if err != nil {
+	if err != nil && !awsclient.IsASGNotFound(err) {
 		resp.Diagnostics.AddError(
 			"Failed to reset ASG max instance lifetime",
 			fmt.Sprintf("[ebhelper_asg_max_instance_lifetime] delete failed for ASG %q: %s", asgName, err.Error()),

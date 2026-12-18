@@ -4,7 +4,9 @@ package awsclient
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
@@ -13,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/elasticbeanstalk"
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"github.com/aws/smithy-go"
 )
 
 // Config holds provider-level AWS configuration.
@@ -80,19 +83,9 @@ func NewClients(ctx context.Context, cfg Config) (*Clients, error) {
 	if cfg.RoleARN != "" {
 		stsClient := sts.NewFromConfig(awsCfg)
 
-		sessionName := cfg.SessionName
-		if sessionName == "" {
-			sessionName = "terraform-ebhelper"
-		}
-
-		var assumeRoleOpts []func(*stscreds.AssumeRoleOptions)
-		if cfg.ExternalID != "" {
-			assumeRoleOpts = append(assumeRoleOpts, func(o *stscreds.AssumeRoleOptions) {
-				o.ExternalID = aws.String(cfg.ExternalID)
-			})
-		}
-
-		creds := stscreds.NewAssumeRoleProvider(stsClient, cfg.RoleARN, assumeRoleOpts...)
+		creds := stscreds.NewAssumeRoleProvider(stsClient, cfg.RoleARN, func(o *stscreds.AssumeRoleOptions) {
+			applyAssumeRoleConfig(cfg, o)
+		})
 
 		// Verify credentials work by retrieving them
 		_, err := creds.Retrieve(ctx)
@@ -108,4 +101,28 @@ func NewClients(ctx context.Context, cfg Config) (*Clients, error) {
 		AutoScaling:      autoscaling.NewFromConfig(awsCfg),
 		ELBv2:            elasticloadbalancingv2.NewFromConfig(awsCfg),
 	}, nil
+}
+
+func applyAssumeRoleConfig(cfg Config, o *stscreds.AssumeRoleOptions) {
+	sessionName := cfg.SessionName
+	if sessionName == "" {
+		sessionName = "terraform-ebhelper"
+	}
+	o.RoleSessionName = sessionName
+	if cfg.ExternalID != "" {
+		o.ExternalID = aws.String(cfg.ExternalID)
+	}
+}
+
+// IsASGNotFound reports whether err indicates the target Auto Scaling Group no longer exists.
+func IsASGNotFound(err error) bool {
+	if err == nil {
+		return false
+	}
+	var apiErr smithy.APIError
+	if errors.As(err, &apiErr) && apiErr.ErrorCode() == "ValidationError" &&
+		strings.Contains(apiErr.ErrorMessage(), "AutoScalingGroup name not found") {
+		return true
+	}
+	return strings.Contains(err.Error(), "AutoScalingGroup name not found")
 }

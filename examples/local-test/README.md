@@ -53,7 +53,7 @@ aws autoscaling update-auto-scaling-group \
 
 # Plan should detect drift:
 terraform plan
-# Expected: ebhelper_asg_health_check.ewb will be updated in-place
+# Expected: ebhelper_asg_health_check.app will be updated in-place
 
 # Correct the drift:
 terraform apply
