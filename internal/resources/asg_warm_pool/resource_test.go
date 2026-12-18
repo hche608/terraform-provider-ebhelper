@@ -9,6 +9,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
 	asgtypes "github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
+	"github.com/aws/smithy-go"
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
@@ -344,5 +345,74 @@ func TestASGWarmPool_DeleteMissingASGAndPendingDeletePolling(t *testing.T) {
 }`,
 			}},
 		})
+	})
+
+	t.Run("create surfaces non-NotFound DescribeWarmPool error", func(t *testing.T) {
+		mockASG := new(mocks.MockASGClient)
+		mockASG.On("DescribeWarmPool", mock.Anything, mock.Anything, mock.Anything).
+			Return(nil, &smithy.GenericAPIError{Code: "AccessDenied", Message: "denied"})
+
+		tfresource.UnitTest(t, tfresource.TestCase{
+			ProtoV6ProviderFactories: providerFactories(mockASG),
+			Steps: []tfresource.TestStep{{
+				Config: `resource "ebhelper_asg_warm_pool" "test" {
+  asg_name = "test-asg"
+}`,
+				ExpectError: regexp.MustCompile(`AccessDenied`),
+			}},
+		})
+	})
+
+	t.Run("delete poll retries transient throttling error", func(t *testing.T) {
+		mockASG := new(mocks.MockASGClient)
+		mockASG.On("PutWarmPool", mock.Anything, mock.Anything, mock.Anything).
+			Return(&autoscaling.PutWarmPoolOutput{}, nil)
+		mockASG.On("DeleteWarmPool", mock.Anything, mock.Anything, mock.Anything).
+			Return(&autoscaling.DeleteWarmPoolOutput{}, nil)
+		mockASG.On("DescribeWarmPool", mock.Anything, mock.Anything, mock.Anything).
+			Return(&autoscaling.DescribeWarmPoolOutput{}, nil).Once()
+		mockASG.On("DescribeWarmPool", mock.Anything, mock.Anything, mock.Anything).
+			Return(&autoscaling.DescribeWarmPoolOutput{
+				WarmPoolConfiguration: &asgtypes.WarmPoolConfiguration{
+					PoolState: asgtypes.WarmPoolStateStopped,
+					MinSize:   aws.Int32(0),
+				},
+			}, nil).Once()
+		mockASG.On("DescribeWarmPool", mock.Anything, mock.Anything, mock.Anything).
+			Return(nil, &smithy.GenericAPIError{Code: "Throttling", Message: "rate exceeded"}).Once()
+		mockASG.On("DescribeWarmPool", mock.Anything, mock.Anything, mock.Anything).
+			Return(&autoscaling.DescribeWarmPoolOutput{}, nil)
+
+		tfresource.UnitTest(t, tfresource.TestCase{
+			ProtoV6ProviderFactories: providerFactories(mockASG),
+			Steps: []tfresource.TestStep{{
+				Config: `resource "ebhelper_asg_warm_pool" "test" {
+  asg_name = "test-asg"
+}`,
+			}},
+		})
+	})
+}
+
+func TestASGWarmPool_Int32BoundsValidation(t *testing.T) {
+	mockASG := new(mocks.MockASGClient)
+	tfresource.UnitTest(t, tfresource.TestCase{
+		ProtoV6ProviderFactories: providerFactories(mockASG),
+		Steps: []tfresource.TestStep{
+			{
+				Config: `resource "ebhelper_asg_warm_pool" "test" {
+  asg_name = "test-asg"
+  min_size = 2147483648
+}`,
+				ExpectError: regexp.MustCompile(`Attribute min_size value must be at most 2147483647`),
+			},
+			{
+				Config: `resource "ebhelper_asg_warm_pool" "test" {
+  asg_name                    = "test-asg"
+  max_group_prepared_capacity = 2147483648
+}`,
+				ExpectError: regexp.MustCompile(`Attribute max_group_prepared_capacity value must be at most 2147483647`),
+			},
+		},
 	})
 }

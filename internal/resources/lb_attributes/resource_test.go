@@ -44,7 +44,11 @@ func TestLBAttributes_CRUDDriftAndImport(t *testing.T) {
 	mockELB := new(mocks.MockELBClient)
 	nlbARN := "arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:loadbalancer/net/my-nlb/1234"
 
+	var modifyInputs []*elasticloadbalancingv2.ModifyLoadBalancerAttributesInput
 	mockELB.On("ModifyLoadBalancerAttributes", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			modifyInputs = append(modifyInputs, args.Get(1).(*elasticloadbalancingv2.ModifyLoadBalancerAttributesInput))
+		}).
 		Return(&elasticloadbalancingv2.ModifyLoadBalancerAttributesOutput{}, nil).Twice()
 
 	// Step 1: create ("false") + post-create refresh + pre-update refresh
@@ -120,6 +124,17 @@ func TestLBAttributes_CRUDDriftAndImport(t *testing.T) {
 
 	// Delete is a no-op, so ModifyLoadBalancerAttributes was only called on Create + Update (Twice).
 	mockELB.AssertExpectations(t)
+	if assert.Len(t, modifyInputs, 2) {
+		assert.Equal(t, nlbARN, aws.ToString(modifyInputs[0].LoadBalancerArn))
+		assert.Equal(t, []elbv2types.LoadBalancerAttribute{{
+			Key:   aws.String("load_balancing.cross_zone.enabled"),
+			Value: aws.String("false"),
+		}}, modifyInputs[0].Attributes)
+		assert.Equal(t, []elbv2types.LoadBalancerAttribute{{
+			Key:   aws.String("load_balancing.cross_zone.enabled"),
+			Value: aws.String("true"),
+		}}, modifyInputs[1].Attributes)
+	}
 }
 
 func TestLBAttributes_ReadNotFoundRemovesState(t *testing.T) {

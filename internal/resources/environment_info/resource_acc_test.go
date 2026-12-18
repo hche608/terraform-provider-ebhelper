@@ -28,14 +28,14 @@ func TestAccEnvironmentInfo_basic(t *testing.T) {
 	var beforeEB acctest.Snapshot
 	if target.Existing {
 		var err error
-		beforeEB, err = acctest.CaptureEB(context.Background(), target.AppName, target.EnvName)
+		beforeEB, err = acctest.CaptureEB(context.Background(), clients, target.AppName, target.EnvName)
 		if err != nil {
 			t.Fatalf("failed to capture baseline EB snapshot for %s/%s: %v", target.AppName, target.EnvName, err)
 		}
 	}
 
 	captureEB := func(ctx context.Context) (acctest.Snapshot, error) {
-		return acctest.CaptureEB(ctx, target.AppName, target.EnvName)
+		return acctest.CaptureEB(ctx, clients, target.AppName, target.EnvName)
 	}
 
 	resourceName := "ebhelper_environment_info.test"

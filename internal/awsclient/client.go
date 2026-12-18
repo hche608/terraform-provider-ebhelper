@@ -87,13 +87,14 @@ func NewClients(ctx context.Context, cfg Config) (*Clients, error) {
 			applyAssumeRoleConfig(cfg, o)
 		})
 
-		// Verify credentials work by retrieving them
-		_, err := creds.Retrieve(ctx)
+		cache := aws.NewCredentialsCache(creds)
+		// Verify credentials work by retrieving through the cache so the result is reused.
+		_, err := cache.Retrieve(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("[ebhelper provider] assume role failed for %q: %w", cfg.RoleARN, err)
 		}
 
-		awsCfg.Credentials = aws.NewCredentialsCache(creds)
+		awsCfg.Credentials = cache
 	}
 
 	return &Clients{

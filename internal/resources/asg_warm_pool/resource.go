@@ -4,12 +4,15 @@ package asg_warm_pool
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
 	asgtypes "github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
+	"github.com/aws/smithy-go"
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -33,7 +36,7 @@ var (
 
 var (
 	pollInterval      = 2 * time.Second
-	createWaitTimeout = 2 * time.Minute
+	createWaitTimeout = 5 * time.Minute
 	deleteWaitTimeout = 5 * time.Minute
 )
 
@@ -83,6 +86,7 @@ func (r *Resource) Schema(_ context.Context, _ resource.SchemaRequest, resp *res
 				Default:     int64default.StaticInt64(0),
 				Validators: []validator.Int64{
 					int64validator.AtLeast(0),
+					int64validator.AtMost(math.MaxInt32),
 				},
 			},
 			"max_group_prepared_capacity": schema.Int64Attribute{
@@ -90,6 +94,7 @@ func (r *Resource) Schema(_ context.Context, _ resource.SchemaRequest, resp *res
 				Optional:    true,
 				Validators: []validator.Int64{
 					int64validator.AtLeast(-1),
+					int64validator.AtMost(math.MaxInt32),
 				},
 			},
 			"reuse_on_scale_in": schema.BoolAttribute{
@@ -315,7 +320,13 @@ func (r *Resource) waitUntilWarmPoolGoneIfPendingDelete(ctx context.Context, asg
 	out, err := r.clients.AutoScaling.DescribeWarmPool(ctx, &autoscaling.DescribeWarmPoolInput{
 		AutoScalingGroupName: aws.String(asgName),
 	})
-	if err != nil || out.WarmPoolConfiguration == nil || out.WarmPoolConfiguration.Status != asgtypes.WarmPoolStatusPendingDelete {
+	if err != nil {
+		if awsclient.IsASGNotFound(err) {
+			return nil
+		}
+		return err
+	}
+	if out.WarmPoolConfiguration == nil || out.WarmPoolConfiguration.Status != asgtypes.WarmPoolStatusPendingDelete {
 		return nil
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, createWaitTimeout)
@@ -323,8 +334,22 @@ func (r *Resource) waitUntilWarmPoolGoneIfPendingDelete(ctx context.Context, asg
 	return r.waitUntilWarmPoolGone(waitCtx, asgName)
 }
 
+func isTransientWarmPoolPollError(err error) bool {
+	var apiErr smithy.APIError
+	if errors.As(err, &apiErr) {
+		switch apiErr.ErrorCode() {
+		case "Throttling", "ThrottlingException", "RequestLimitExceeded", "ServiceUnavailable", "InternalError":
+			return true
+		}
+	}
+	return false
+}
+
 func (r *Resource) waitUntilWarmPoolGone(ctx context.Context, asgName string) error {
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		out, err := r.clients.AutoScaling.DescribeWarmPool(ctx, &autoscaling.DescribeWarmPoolInput{
 			AutoScalingGroupName: aws.String(asgName),
 		})
@@ -332,15 +357,18 @@ func (r *Resource) waitUntilWarmPoolGone(ctx context.Context, asgName string) er
 			if awsclient.IsASGNotFound(err) {
 				return nil
 			}
-			return err
-		}
-		if out.WarmPoolConfiguration == nil {
+			if !isTransientWarmPoolPollError(err) {
+				return err
+			}
+		} else if out.WarmPoolConfiguration == nil {
 			return nil
 		}
+		timer := time.NewTimer(pollInterval)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return ctx.Err()
-		case <-time.After(pollInterval):
+		case <-timer.C:
 		}
 	}
 }

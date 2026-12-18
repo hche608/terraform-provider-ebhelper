@@ -217,8 +217,8 @@ func (r *Resource) Read(ctx context.Context, req resource.ReadRequest, resp *res
 
 	// Configured for all metrics (metrics omitted / null).
 	if state.Metrics.IsNull() {
-		if len(allEnabled) == 0 {
-			// All metrics were disabled externally; remove from state so Terraform re-enables them without corrupting IsNull().
+		if len(allEnabled) == 0 || len(enabledByName) < len(validMetrics) {
+			// All or some metrics were disabled externally; remove from state so Terraform re-enables them without corrupting IsNull().
 			resp.State.RemoveResource(ctx)
 			return
 		}
@@ -244,6 +244,11 @@ func (r *Resource) Read(ctx context.Context, req resource.ReadRequest, resp *res
 				state.Granularity = types.StringValue(gran)
 			}
 		}
+	}
+
+	if len(matched) == 0 {
+		resp.State.RemoveResource(ctx)
+		return
 	}
 
 	metricsSet, diags := types.SetValueFrom(ctx, types.StringType, matched)
@@ -282,20 +287,24 @@ func (r *Resource) Update(ctx context.Context, req resource.UpdateRequest, resp 
 			return
 		}
 	case state.Metrics.IsNull():
-		// Transitioning from "all metrics" to an explicit set: disable all first, then enable wanted.
+		// Transitioning from "all metrics" to an explicit set: disable only metrics not in newMetrics.
 		var newMetrics []string
 		resp.Diagnostics.Append(plan.Metrics.ElementsAs(ctx, &newMetrics, false)...)
 		if resp.Diagnostics.HasError() {
 			return
 		}
-		if _, err := r.clients.AutoScaling.DisableMetricsCollection(ctx, &autoscaling.DisableMetricsCollectionInput{
-			AutoScalingGroupName: aws.String(asgName),
-		}); err != nil {
-			resp.Diagnostics.AddError(
-				"Failed to disable ASG metrics collection",
-				fmt.Sprintf("[ebhelper_asg_metrics_collection] update failed for ASG %q: %s", asgName, err.Error()),
-			)
-			return
+		toDisable := diffStrings(validMetrics, newMetrics)
+		if len(toDisable) > 0 {
+			if _, err := r.clients.AutoScaling.DisableMetricsCollection(ctx, &autoscaling.DisableMetricsCollectionInput{
+				AutoScalingGroupName: aws.String(asgName),
+				Metrics:              toDisable,
+			}); err != nil {
+				resp.Diagnostics.AddError(
+					"Failed to disable ASG metrics collection",
+					fmt.Sprintf("[ebhelper_asg_metrics_collection] update failed for ASG %q: %s", asgName, err.Error()),
+				)
+				return
+			}
 		}
 		if len(newMetrics) > 0 {
 			if _, err := r.clients.AutoScaling.EnableMetricsCollection(ctx, &autoscaling.EnableMetricsCollectionInput{

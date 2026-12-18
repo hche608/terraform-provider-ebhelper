@@ -43,7 +43,11 @@ func TestALBAttributes_CRUDAndImport(t *testing.T) {
 	mockELB := new(mocks.MockELBClient)
 	lbARN := "arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:loadbalancer/app/my-alb/1234"
 
+	var modifyInputs []*elasticloadbalancingv2.ModifyLoadBalancerAttributesInput
 	mockELB.On("ModifyLoadBalancerAttributes", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			modifyInputs = append(modifyInputs, args.Get(1).(*elasticloadbalancingv2.ModifyLoadBalancerAttributesInput))
+		}).
 		Return(&elasticloadbalancingv2.ModifyLoadBalancerAttributesOutput{}, nil)
 
 	// Step 1: create (120) + post-create refresh + pre-update refresh
@@ -97,6 +101,18 @@ func TestALBAttributes_CRUDAndImport(t *testing.T) {
 			},
 		},
 	})
+
+	if assert.Len(t, modifyInputs, 2) {
+		assert.Equal(t, lbARN, aws.ToString(modifyInputs[0].LoadBalancerArn))
+		assert.Equal(t, []elbv2types.LoadBalancerAttribute{{
+			Key:   aws.String("idle_timeout.timeout_seconds"),
+			Value: aws.String("120"),
+		}}, modifyInputs[0].Attributes)
+		assert.Equal(t, []elbv2types.LoadBalancerAttribute{{
+			Key:   aws.String("idle_timeout.timeout_seconds"),
+			Value: aws.String("180"),
+		}}, modifyInputs[1].Attributes)
+	}
 }
 
 func TestALBAttributes_ReadNotFoundRemovesState(t *testing.T) {

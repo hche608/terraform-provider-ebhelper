@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
 	"github.com/aws/aws-sdk-go-v2/service/elasticbeanstalk"
+	ebtypes "github.com/aws/aws-sdk-go-v2/service/elasticbeanstalk/types"
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
 	elbv2types "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
@@ -104,16 +105,23 @@ func discoverOnce(ctx context.Context, clients *awsclient.Clients, appName, envN
 	envOutput, err := clients.ElasticBeanstalk.DescribeEnvironments(ctx, &elasticbeanstalk.DescribeEnvironmentsInput{
 		ApplicationName:  aws.String(appName),
 		EnvironmentNames: []string{envName},
+		IncludeDeleted:   aws.Bool(false),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("DescribeEnvironments failed for %q/%q: %w", appName, envName, err)
 	}
 
-	if len(envOutput.Environments) == 0 {
-		return nil, fmt.Errorf("%w: environment %q/%q (0 results from DescribeEnvironments)", errNotFound, appName, envName)
+	var activeEnvs []ebtypes.EnvironmentDescription
+	for _, e := range envOutput.Environments {
+		if e.Status != ebtypes.EnvironmentStatusTerminated {
+			activeEnvs = append(activeEnvs, e)
+		}
+	}
+	if len(activeEnvs) == 0 {
+		return nil, fmt.Errorf("%w: environment %q/%q (0 active results from DescribeEnvironments)", errNotFound, appName, envName)
 	}
 
-	env := envOutput.Environments[0]
+	env := activeEnvs[0]
 	result.EnvironmentID = aws.ToString(env.EnvironmentId)
 	result.EndpointURL = aws.ToString(env.EndpointURL)
 	result.PlatformARN = aws.ToString(env.PlatformArn)
@@ -138,12 +146,16 @@ func discoverOnce(ctx context.Context, clients *awsclient.Clients, appName, envN
 		return nil, fmt.Errorf("%w: no ASG found for environment %q", errNotFound, envName)
 	}
 
-	for _, asg := range resources.AutoScalingGroups {
-		result.AllASGNames = append(result.AllASGNames, aws.ToString(asg.Name))
-	}
-
 	// Use first ASG from EB API as the active one, then sort AllASGNames deterministically.
 	activeASGName := aws.ToString(resources.AutoScalingGroups[0].Name)
+	if activeASGName == "" {
+		return nil, fmt.Errorf("%w: empty ASG name for environment %q", errNotFound, envName)
+	}
+	for _, asg := range resources.AutoScalingGroups {
+		if name := aws.ToString(asg.Name); name != "" {
+			result.AllASGNames = append(result.AllASGNames, name)
+		}
+	}
 	result.ASGName = activeASGName
 	slices.Sort(result.AllASGNames)
 
@@ -179,8 +191,13 @@ func discoverOnce(ctx context.Context, clients *awsclient.Clients, appName, envN
 
 	asg := asgOutput.AutoScalingGroups[0]
 	result.ASGARN = aws.ToString(asg.AutoScalingGroupARN)
-	result.TargetGroupARNs = append([]string(nil), asg.TargetGroupARNs...)
+	for _, arn := range asg.TargetGroupARNs {
+		if arn != "" {
+			result.TargetGroupARNs = append(result.TargetGroupARNs, arn)
+		}
+	}
 	slices.Sort(result.TargetGroupARNs)
+	result.TargetGroupARNs = slices.Compact(result.TargetGroupARNs)
 
 	// Step 4: Get target group details (batched by 20 ARNs + paginated)
 	if len(result.TargetGroupARNs) > 0 {

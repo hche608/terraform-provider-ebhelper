@@ -1,11 +1,18 @@
 package acctest
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	asgtypes "github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
+	"github.com/aws/aws-sdk-go-v2/service/elasticbeanstalk"
+	ebtypes "github.com/aws/aws-sdk-go-v2/service/elasticbeanstalk/types"
+	"github.com/hche608/terraform-provider-ebhelper/internal/awsclient"
+	"github.com/hche608/terraform-provider-ebhelper/internal/mocks"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -202,4 +209,62 @@ func TestMatch_ListenerAttributesAndNonClobber(t *testing.T) {
 		map[string]any{"Type": "fixed-response"},
 	}
 	assert.False(t, Match(before, afterActionDrift, patch))
+}
+
+func TestMatch_IgnorePathAndNestedSetOverNilOrMissingParent(t *testing.T) {
+	before := Snapshot{
+		"asg": map[string]any{
+			"WarmPoolConfiguration": nil,
+			"Cooldown":              float64(360),
+		},
+	}
+	after := Snapshot{
+		"asg": map[string]any{
+			"WarmPoolConfiguration": map[string]any{
+				"MinSize":   float64(1),
+				"PoolState": "Stopped",
+			},
+			"Cooldown": float64(120),
+		},
+	}
+	patch := Patch{
+		Set(P("asg", "WarmPoolConfiguration", "MinSize"), 1),
+		Set(P("asg", "WarmPoolConfiguration", "PoolState"), "Stopped"),
+	}
+
+	assert.False(t, Match(before, after, patch))
+	assert.True(t, Match(before, after, patch, IgnorePath(P("asg", "Cooldown"))))
+
+	// Also verify missing parent in before (absent key) is pruned cleanly
+	beforeMissing := Snapshot{"asg": map[string]any{"Cooldown": float64(360)}}
+	assert.True(t, Match(beforeMissing, after, patch, IgnorePath(P("asg", "Cooldown"))))
+}
+
+func TestCaptureEBSnapshotTree_StripsVolatileFields(t *testing.T) {
+	ctx := context.Background()
+	mockEB := new(mocks.MockEBClient)
+	now := time.Now().UTC()
+
+	mockEB.On("DescribeEnvironments", ctx, mock.AnythingOfType("*elasticbeanstalk.DescribeEnvironmentsInput"), mock.Anything).
+		Return(&elasticbeanstalk.DescribeEnvironmentsOutput{
+			Environments: []ebtypes.EnvironmentDescription{{
+				EnvironmentId:   aws.String("e-123"),
+				EnvironmentName: aws.String("test-env"),
+				DateUpdated:     &now,
+				Health:          ebtypes.EnvironmentHealthGreen,
+				HealthStatus:    ebtypes.EnvironmentHealthStatusOk,
+			}},
+		}, nil)
+	mockEB.On("DescribeEnvironmentResources", ctx, mock.AnythingOfType("*elasticbeanstalk.DescribeEnvironmentResourcesInput"), mock.Anything).
+		Return(&elasticbeanstalk.DescribeEnvironmentResourcesOutput{
+			EnvironmentResources: &ebtypes.EnvironmentResourceDescription{},
+		}, nil)
+
+	tree, err := CaptureEBSnapshotTree(ctx, &awsclient.Clients{ElasticBeanstalk: mockEB}, "test-app", "test-env")
+	require.NoError(t, err)
+	envMap := tree["Environment"].(map[string]any)
+	assert.NotContains(t, envMap, "DateUpdated")
+	assert.NotContains(t, envMap, "Health")
+	assert.NotContains(t, envMap, "HealthStatus")
+	assert.Equal(t, "e-123", envMap["EnvironmentId"])
 }

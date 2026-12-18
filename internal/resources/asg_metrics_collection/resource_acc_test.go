@@ -35,12 +35,41 @@ func TestAccASGMetricsCollection_basic(t *testing.T) {
 		if err != nil {
 			t.Fatalf("failed to capture baseline snapshot for %q: %v", target.ASGName, err)
 		}
+		// Register exact-match check before restore cleanup so LIFO runs it after restore.
 		t.Cleanup(func() {
-			if len(orig.EnabledMetrics) == 0 {
-				if _, err := clients.AutoScaling.DisableMetricsCollection(context.Background(), &autoscaling.DisableMetricsCollectionInput{
-					AutoScalingGroupName: aws.String(target.ASGName),
-				}); err != nil {
-					t.Errorf("failed to restore ASG %q metrics collection: %v", target.ASGName, err)
+			afterRestore, err := capture(context.Background())
+			if err != nil {
+				t.Errorf("failed to capture post-restore snapshot for %q: %v", target.ASGName, err)
+				return
+			}
+			acctest.AssertMatch(t, before, afterRestore, nil)
+		})
+		t.Cleanup(func() {
+			if _, err := clients.AutoScaling.DisableMetricsCollection(context.Background(), &autoscaling.DisableMetricsCollectionInput{
+				AutoScalingGroupName: aws.String(target.ASGName),
+			}); err != nil {
+				t.Errorf("failed to disable ASG %q metrics collection: %v", target.ASGName, err)
+				return
+			}
+			if len(orig.EnabledMetrics) > 0 {
+				byGran := map[string][]string{}
+				for _, m := range orig.EnabledMetrics {
+					if m.Metric != nil {
+						gran := aws.ToString(m.Granularity)
+						if gran == "" {
+							gran = "1Minute"
+						}
+						byGran[gran] = append(byGran[gran], *m.Metric)
+					}
+				}
+				for gran, metrics := range byGran {
+					if _, err := clients.AutoScaling.EnableMetricsCollection(context.Background(), &autoscaling.EnableMetricsCollectionInput{
+						AutoScalingGroupName: aws.String(target.ASGName),
+						Granularity:          aws.String(gran),
+						Metrics:              metrics,
+					}); err != nil {
+						t.Errorf("failed to restore ASG %q metrics collection: %v", target.ASGName, err)
+					}
 				}
 			}
 		})

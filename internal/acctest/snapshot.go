@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
 	"github.com/aws/aws-sdk-go-v2/service/elasticbeanstalk"
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
@@ -142,10 +141,12 @@ func ExplainDiff(before, after Snapshot, patch Patch, opts ...MatchOption) strin
 	for _, entry := range patch {
 		deleteAtPath(clonedBefore, entry.Path)
 		deleteAtPath(clonedAfter, entry.Path)
+		prunePatchedEmptyAncestors(clonedBefore, clonedAfter, entry.Path)
 	}
 	for _, p := range cfg.ignorePaths {
 		deleteAtPath(clonedBefore, p)
 		deleteAtPath(clonedAfter, p)
+		prunePatchedEmptyAncestors(clonedBefore, clonedAfter, p)
 	}
 
 	if diff := cmp.Diff(clonedBefore, clonedAfter); diff != "" {
@@ -193,6 +194,47 @@ func deleteAtPath(tree Snapshot, path Path) {
 	}
 	if m, ok := cur.(map[string]any); ok {
 		delete(m, path[len(path)-1])
+	}
+}
+
+func setAtPath(tree Snapshot, path Path, val any) {
+	if len(path) == 0 || tree == nil {
+		return
+	}
+	var cur any = map[string]any(tree)
+	for i := 0; i < len(path)-1; i++ {
+		m, ok := cur.(map[string]any)
+		if !ok {
+			return
+		}
+		cur = m[path[i]]
+	}
+	if m, ok := cur.(map[string]any); ok {
+		m[path[len(path)-1]] = val
+	}
+}
+
+// prunePatchedEmptyAncestors reconciles empty map containers left in clonedAfter
+// when deleting a patched nested path whose parent was nil or absent in clonedBefore.
+func prunePatchedEmptyAncestors(before, after Snapshot, path Path) {
+	for depth := len(path) - 1; depth >= 1; depth-- {
+		prefix := path[:depth]
+		afterVal, afterFound := getAtPath(after, prefix)
+		if !afterFound {
+			continue
+		}
+		afterMap, ok := afterVal.(map[string]any)
+		if !ok || len(afterMap) > 0 {
+			break
+		}
+		beforeVal, beforeFound := getAtPath(before, prefix)
+		if !beforeFound {
+			deleteAtPath(after, prefix)
+		} else if beforeVal == nil {
+			setAtPath(after, prefix, nil)
+		} else {
+			break
+		}
 	}
 }
 
@@ -412,14 +454,17 @@ func CaptureListenerSnapshotTree(ctx context.Context, clients *awsclient.Clients
 	return tree, nil
 }
 
+type ebConfigDescriber interface {
+	DescribeConfigurationSettings(ctx context.Context, params *elasticbeanstalk.DescribeConfigurationSettingsInput, optFns ...func(*elasticbeanstalk.Options)) (*elasticbeanstalk.DescribeConfigurationSettingsOutput, error)
+}
+
 // CaptureEBSnapshotTree captures a full normalized Snapshot of an Elastic Beanstalk
 // environment (Environment description, Resources, and sorted OptionSettings).
-func CaptureEBSnapshotTree(ctx context.Context, appName, envName string) (Snapshot, error) {
-	cfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(Region()))
-	if err != nil {
-		return nil, err
+func CaptureEBSnapshotTree(ctx context.Context, clients *awsclient.Clients, appName, envName string) (Snapshot, error) {
+	if clients == nil || clients.ElasticBeanstalk == nil {
+		return nil, fmt.Errorf("CaptureEBSnapshotTree: ElasticBeanstalk client is nil")
 	}
-	eb := elasticbeanstalk.NewFromConfig(cfg)
+	eb := clients.ElasticBeanstalk
 
 	envOut, err := eb.DescribeEnvironments(ctx, &elasticbeanstalk.DescribeEnvironmentsInput{
 		ApplicationName:  aws.String(appName),
@@ -436,6 +481,10 @@ func CaptureEBSnapshotTree(ctx context.Context, appName, envName string) (Snapsh
 	if err != nil {
 		return nil, err
 	}
+	// Strip volatile EB runtime fields so background health ticks don't cause false AssertMatch diffs.
+	delete(envTree, "DateUpdated")
+	delete(envTree, "Health")
+	delete(envTree, "HealthStatus")
 
 	resOut, err := eb.DescribeEnvironmentResources(ctx, &elasticbeanstalk.DescribeEnvironmentResourcesInput{
 		EnvironmentName: aws.String(envName),
@@ -458,27 +507,29 @@ func CaptureEBSnapshotTree(ctx context.Context, appName, envName string) (Snapsh
 		sortSliceField(resTree, "Triggers", mapFieldsKey("Name"))
 	}
 
-	cfgOut, err := eb.DescribeConfigurationSettings(ctx, &elasticbeanstalk.DescribeConfigurationSettingsInput{
-		ApplicationName: aws.String(appName),
-		EnvironmentName: aws.String(envName),
-	})
-	if err != nil {
-		return nil, err
-	}
 	var optionSettings []any
-	for _, cs := range cfgOut.ConfigurationSettings {
-		for _, os := range cs.OptionSettings {
-			norm, err := ToNormalizedTree(os)
-			if err != nil {
-				return nil, err
-			}
-			optionSettings = append(optionSettings, map[string]any(norm))
+	if cfgClient, ok := eb.(ebConfigDescriber); ok {
+		cfgOut, err := cfgClient.DescribeConfigurationSettings(ctx, &elasticbeanstalk.DescribeConfigurationSettingsInput{
+			ApplicationName: aws.String(appName),
+			EnvironmentName: aws.String(envName),
+		})
+		if err != nil {
+			return nil, err
 		}
+		for _, cs := range cfgOut.ConfigurationSettings {
+			for _, os := range cs.OptionSettings {
+				norm, err := ToNormalizedTree(os)
+				if err != nil {
+					return nil, err
+				}
+				optionSettings = append(optionSettings, map[string]any(norm))
+			}
+		}
+		sort.Slice(optionSettings, func(i, j int) bool {
+			return mapFieldsKey("Namespace", "OptionName", "ResourceName")(optionSettings[i]) <
+				mapFieldsKey("Namespace", "OptionName", "ResourceName")(optionSettings[j])
+		})
 	}
-	sort.Slice(optionSettings, func(i, j int) bool {
-		return mapFieldsKey("Namespace", "OptionName", "ResourceName")(optionSettings[i]) <
-			mapFieldsKey("Namespace", "OptionName", "ResourceName")(optionSettings[j])
-	})
 
 	return Snapshot{
 		"Environment":    map[string]any(envTree),
@@ -495,7 +546,7 @@ func CaptureASGWithEB(ctx context.Context, clients *awsclient.Clients, asgName, 
 	}
 	out := Snapshot{"asg": map[string]any(asgTree)}
 	if appName != "" && envName != "" {
-		ebTree, err := CaptureEBSnapshotTree(ctx, appName, envName)
+		ebTree, err := CaptureEBSnapshotTree(ctx, clients, appName, envName)
 		if err != nil {
 			return nil, err
 		}
@@ -512,7 +563,7 @@ func CaptureLBWithEB(ctx context.Context, clients *awsclient.Clients, lbARN, app
 	}
 	out := Snapshot{"lb": map[string]any(lbTree)}
 	if appName != "" && envName != "" {
-		ebTree, err := CaptureEBSnapshotTree(ctx, appName, envName)
+		ebTree, err := CaptureEBSnapshotTree(ctx, clients, appName, envName)
 		if err != nil {
 			return nil, err
 		}
@@ -529,7 +580,7 @@ func CaptureALBWithEB(ctx context.Context, clients *awsclient.Clients, albARN, a
 	}
 	out := Snapshot{"alb": map[string]any(albTree)}
 	if appName != "" && envName != "" {
-		ebTree, err := CaptureEBSnapshotTree(ctx, appName, envName)
+		ebTree, err := CaptureEBSnapshotTree(ctx, clients, appName, envName)
 		if err != nil {
 			return nil, err
 		}
@@ -539,8 +590,8 @@ func CaptureALBWithEB(ctx context.Context, clients *awsclient.Clients, albARN, a
 }
 
 // CaptureEB captures a composite Snapshot {"eb": ...}.
-func CaptureEB(ctx context.Context, appName, envName string) (Snapshot, error) {
-	ebTree, err := CaptureEBSnapshotTree(ctx, appName, envName)
+func CaptureEB(ctx context.Context, clients *awsclient.Clients, appName, envName string) (Snapshot, error) {
+	ebTree, err := CaptureEBSnapshotTree(ctx, clients, appName, envName)
 	if err != nil {
 		return nil, err
 	}
@@ -555,7 +606,7 @@ func CaptureTGWithEB(ctx context.Context, clients *awsclient.Clients, tgARN, app
 	}
 	out := Snapshot{"tg": map[string]any(tgTree)}
 	if appName != "" && envName != "" {
-		ebTree, err := CaptureEBSnapshotTree(ctx, appName, envName)
+		ebTree, err := CaptureEBSnapshotTree(ctx, clients, appName, envName)
 		if err != nil {
 			return nil, err
 		}
@@ -572,7 +623,7 @@ func CaptureListenerWithEB(ctx context.Context, clients *awsclient.Clients, list
 	}
 	out := Snapshot{"listener": map[string]any(listenerTree)}
 	if appName != "" && envName != "" {
-		ebTree, err := CaptureEBSnapshotTree(ctx, appName, envName)
+		ebTree, err := CaptureEBSnapshotTree(ctx, clients, appName, envName)
 		if err != nil {
 			return nil, err
 		}

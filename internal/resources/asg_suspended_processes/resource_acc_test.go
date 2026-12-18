@@ -33,11 +33,42 @@ func TestAccASGSuspendedProcesses_basic(t *testing.T) {
 		if err != nil {
 			t.Fatalf("failed to capture baseline snapshot for %q: %v", target.ASGName, err)
 		}
+		// Register exact-match check before restore cleanup so LIFO runs it after restore.
 		t.Cleanup(func() {
-			if len(orig.SuspendedProcesses) == 0 {
+			afterRestore, err := capture(context.Background())
+			if err != nil {
+				t.Errorf("failed to capture post-restore snapshot for %q: %v", target.ASGName, err)
+				return
+			}
+			acctest.AssertMatch(t, before, afterRestore, nil)
+		})
+		t.Cleanup(func() {
+			origSet := map[string]bool{}
+			var origNames []string
+			for _, sp := range orig.SuspendedProcesses {
+				if sp.ProcessName != nil {
+					origSet[*sp.ProcessName] = true
+					origNames = append(origNames, *sp.ProcessName)
+				}
+			}
+			var toResume []string
+			for _, name := range []string{"AlarmNotification", "ScheduledActions"} {
+				if !origSet[name] {
+					toResume = append(toResume, name)
+				}
+			}
+			if len(toResume) > 0 {
 				if _, err := clients.AutoScaling.ResumeProcesses(context.Background(), &autoscaling.ResumeProcessesInput{
 					AutoScalingGroupName: aws.String(target.ASGName),
-					ScalingProcesses:     []string{"AlarmNotification", "ScheduledActions"},
+					ScalingProcesses:     toResume,
+				}); err != nil {
+					t.Errorf("failed to resume ASG %q processes: %v", target.ASGName, err)
+				}
+			}
+			if len(origNames) > 0 {
+				if _, err := clients.AutoScaling.SuspendProcesses(context.Background(), &autoscaling.SuspendProcessesInput{
+					AutoScalingGroupName: aws.String(target.ASGName),
+					ScalingProcesses:     origNames,
 				}); err != nil {
 					t.Errorf("failed to restore ASG %q suspended processes: %v", target.ASGName, err)
 				}

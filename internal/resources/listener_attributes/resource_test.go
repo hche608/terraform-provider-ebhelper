@@ -10,6 +10,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
 	elbv2types "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 	"github.com/aws/smithy-go"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
@@ -504,4 +506,111 @@ func TestListenerAttributes_MutualAuth_VerifyImportOmitsDefaults(t *testing.T) {
 			},
 		},
 	})
+}
+
+func TestListenerAttributes_ValidateConfig_UnknownMutualAuthObjectNoFalseError(t *testing.T) {
+	ctx := context.Background()
+	r := listener_attributes.NewResource()
+	schemaResp := &resource.SchemaResponse{}
+	r.Schema(ctx, resource.SchemaRequest{}, schemaResp)
+
+	maType := schemaResp.Schema.Attributes["mutual_authentication"].GetType().(attr.TypeWithAttributeTypes)
+	state := tfsdk.State{Schema: schemaResp.Schema}
+	diags := state.Set(ctx, listener_attributes.ListenerAttributesModel{
+		ListenerARN: types.StringValue(testListenerARN),
+	})
+	assert.False(t, diags.HasError())
+	diags = state.SetAttribute(ctx, path.Root("mutual_authentication"), types.ObjectUnknown(maType.AttributeTypes()))
+	assert.False(t, diags.HasError())
+
+	cfg := tfsdk.Config{Schema: schemaResp.Schema, Raw: state.Raw}
+	valResp := &resource.ValidateConfigResponse{}
+	r.(resource.ResourceWithValidateConfig).ValidateConfig(ctx, resource.ValidateConfigRequest{Config: cfg}, valResp)
+	assert.False(t, valResp.Diagnostics.HasError())
+}
+
+func TestListenerAttributes_Update_VerifyClearSubfieldsAndClearAttributes(t *testing.T) {
+	mockELB := new(mocks.MockELBClient)
+
+	var modifyInputs []*elasticloadbalancingv2.ModifyListenerInput
+	descOut := &elasticloadbalancingv2.DescribeListenersOutput{
+		Listeners: []elbv2types.Listener{{
+			ListenerArn: aws.String(testListenerARN),
+			AlpnPolicy:  []string{"HTTP2Preferred"},
+			MutualAuthentication: &elbv2types.MutualAuthenticationAttributes{
+				Mode:                          aws.String("verify"),
+				TrustStoreArn:                 aws.String(testTrustStoreARN),
+				AdvertiseTrustStoreCaNames:    elbv2types.AdvertiseTrustStoreCaNamesEnumOn,
+				IgnoreClientCertificateExpiry: aws.Bool(true),
+			},
+		}},
+	}
+
+	mockELB.On("ModifyListener", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			in := args.Get(1).(*elasticloadbalancingv2.ModifyListenerInput)
+			modifyInputs = append(modifyInputs, in)
+			if len(in.AlpnPolicy) > 0 {
+				descOut.Listeners[0].AlpnPolicy = in.AlpnPolicy
+			}
+			if in.MutualAuthentication != nil {
+				descOut.Listeners[0].MutualAuthentication = in.MutualAuthentication
+			}
+		}).
+		Return(&elasticloadbalancingv2.ModifyListenerOutput{}, nil)
+
+	mockELB.On("DescribeListeners", mock.Anything, mock.Anything, mock.Anything).
+		Return(descOut, nil)
+
+	tfresource.UnitTest(t, tfresource.TestCase{
+		ProtoV6ProviderFactories: providerFactories(mockELB),
+		Steps: []tfresource.TestStep{
+			{
+				Config: fmt.Sprintf(`resource "ebhelper_listener_attributes" "test" {
+  listener_arn = %q
+  alpn_policy  = "HTTP2Preferred"
+  mutual_authentication = {
+    mode                             = "verify"
+    trust_store_arn                  = %q
+    advertise_trust_store_ca_names   = "on"
+    ignore_client_certificate_expiry = true
+  }
+}`, testListenerARN, testTrustStoreARN),
+			},
+			{
+				// Remove optional sub-fields in verify mode -> must explicitly send "off" / false, and remove alpn_policy -> "None"
+				Config: fmt.Sprintf(`resource "ebhelper_listener_attributes" "test" {
+  listener_arn = %q
+  mutual_authentication = {
+    mode            = "verify"
+    trust_store_arn = %q
+  }
+}`, testListenerARN, testTrustStoreARN),
+			},
+			{
+				// Remove mutual_authentication completely while setting alpn_policy -> must send mode="off"
+				Config: fmt.Sprintf(`resource "ebhelper_listener_attributes" "test" {
+  listener_arn = %q
+  alpn_policy  = "HTTP2Only"
+}`, testListenerARN),
+			},
+		},
+	})
+
+	if assert.GreaterOrEqual(t, len(modifyInputs), 3) {
+		step2 := modifyInputs[1]
+		assert.Equal(t, []string{"None"}, step2.AlpnPolicy)
+		if assert.NotNil(t, step2.MutualAuthentication) {
+			assert.Equal(t, elbv2types.AdvertiseTrustStoreCaNamesEnumOff, step2.MutualAuthentication.AdvertiseTrustStoreCaNames)
+			if assert.NotNil(t, step2.MutualAuthentication.IgnoreClientCertificateExpiry) {
+				assert.False(t, *step2.MutualAuthentication.IgnoreClientCertificateExpiry)
+			}
+		}
+
+		step3 := modifyInputs[2]
+		assert.Equal(t, []string{"HTTP2Only"}, step3.AlpnPolicy)
+		if assert.NotNil(t, step3.MutualAuthentication) {
+			assert.Equal(t, "off", aws.ToString(step3.MutualAuthentication.Mode))
+		}
+	}
 }

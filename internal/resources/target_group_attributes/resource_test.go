@@ -43,7 +43,11 @@ func TestTargetGroupAttributes_CRUDAndImport(t *testing.T) {
 	mockELB := new(mocks.MockELBClient)
 	tgARN := "arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:targetgroup/my-tg/1234567890abcdef"
 
+	var modifyInputs []*elasticloadbalancingv2.ModifyTargetGroupAttributesInput
 	mockELB.On("ModifyTargetGroupAttributes", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			modifyInputs = append(modifyInputs, args.Get(1).(*elasticloadbalancingv2.ModifyTargetGroupAttributesInput))
+		}).
 		Return(&elasticloadbalancingv2.ModifyTargetGroupAttributesOutput{}, nil)
 
 	// Step 1: post-create refresh + pre-update refresh
@@ -98,6 +102,18 @@ func TestTargetGroupAttributes_CRUDAndImport(t *testing.T) {
 			},
 		},
 	})
+
+	if assert.Len(t, modifyInputs, 2) {
+		assert.Equal(t, tgARN, aws.ToString(modifyInputs[0].TargetGroupArn))
+		assert.Equal(t, []elbv2types.TargetGroupAttribute{{
+			Key:   aws.String("deregistration_delay.timeout_seconds"),
+			Value: aws.String("45"),
+		}}, modifyInputs[0].Attributes)
+		assert.Equal(t, []elbv2types.TargetGroupAttribute{{
+			Key:   aws.String("deregistration_delay.timeout_seconds"),
+			Value: aws.String("30"),
+		}}, modifyInputs[1].Attributes)
+	}
 }
 
 func TestTargetGroupAttributes_ReadNotFoundRemovesState(t *testing.T) {

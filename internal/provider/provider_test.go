@@ -123,6 +123,7 @@ func TestConfigure_ViaFramework(t *testing.T) {
 }
 
 func TestConfigure_RealProvider_NoRegion(t *testing.T) {
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
 	// This test exercises the real provider's Configure method via the framework.
 	// Without specifying a region, it falls back to env/default config.
 	providerFactories := map[string]func() (tfprotov6.ProviderServer, error){
@@ -153,6 +154,7 @@ data "terraform_remote_state" "noop" {
 }
 
 func TestConfigure_RealProvider_WithRegion(t *testing.T) {
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
 	// This test exercises the real provider's Configure with a region specified
 	providerFactories := map[string]func() (tfprotov6.ProviderServer, error){
 		"ebhelper": providerserver.NewProtocol6WithError(New("test")()),
@@ -178,6 +180,7 @@ resource "ebhelper_asg_health_check" "test" {
 }
 
 func TestConfigure_RealProvider_WithAssumeRole(t *testing.T) {
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
 	// This test exercises the assume_role path in Configure
 	providerFactories := map[string]func() (tfprotov6.ProviderServer, error){
 		"ebhelper": providerserver.NewProtocol6WithError(New("test")()),
@@ -283,4 +286,31 @@ func TestNewTestProvider_ReturnsConfiguredProvider(t *testing.T) {
 
 	// Verify it satisfies the provider interface
 	var _ provider.Provider = tp
+}
+
+func TestConfigure_RealProvider_AssumeRoleMissingRoleARN(t *testing.T) {
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+	providerFactories := map[string]func() (tfprotov6.ProviderServer, error){
+		"ebhelper": providerserver.NewProtocol6WithError(New("test")()),
+	}
+
+	tfresource.UnitTest(t, tfresource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		Steps: []tfresource.TestStep{{
+			Config: `
+provider "ebhelper" {
+  region = "ap-southeast-2"
+  assume_role {
+    session_name = "no-arn"
+  }
+}
+
+resource "ebhelper_asg_health_check" "test" {
+  asg_name          = "test-asg"
+  health_check_type = "ELB"
+}
+`,
+			ExpectError: regexp.MustCompile(`Missing role_arn`),
+		}},
+	})
 }
