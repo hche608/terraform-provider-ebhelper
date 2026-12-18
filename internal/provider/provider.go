@@ -5,6 +5,7 @@ import (
 	"context"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
 	"github.com/hashicorp/terraform-plugin-framework/provider/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -97,21 +98,58 @@ func (p *EbhelperProvider) Configure(ctx context.Context, req provider.Configure
 	// Build AWS client config
 	clientCfg := awsclient.Config{}
 
-	if !config.Region.IsNull() && !config.Region.IsUnknown() {
+	if config.Region.IsUnknown() {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("region"),
+			"Unknown AWS Region",
+			"[ebhelper provider] cannot configure AWS clients with an unknown region value.",
+		)
+	} else if !config.Region.IsNull() {
 		clientCfg.Region = config.Region.ValueString()
 	}
 
 	if config.AssumeRole != nil {
-		if !config.AssumeRole.RoleARN.IsNull() && !config.AssumeRole.RoleARN.IsUnknown() && config.AssumeRole.RoleARN.ValueString() != "" {
+		arPath := path.Root("assume_role")
+		switch {
+		case config.AssumeRole.RoleARN.IsUnknown():
+			resp.Diagnostics.AddAttributeError(
+				arPath.AtName("role_arn"),
+				"Unknown Assume Role ARN",
+				"[ebhelper provider] cannot configure assume_role with an unknown role_arn value.",
+			)
+		case config.AssumeRole.RoleARN.IsNull() || config.AssumeRole.RoleARN.ValueString() == "":
+			resp.Diagnostics.AddAttributeError(
+				arPath.AtName("role_arn"),
+				"Missing role_arn",
+				"[ebhelper provider] assume_role requires a non-empty role_arn.",
+			)
+		default:
 			clientCfg.RoleARN = config.AssumeRole.RoleARN.ValueString()
-
-			if !config.AssumeRole.SessionName.IsNull() && !config.AssumeRole.SessionName.IsUnknown() {
-				clientCfg.SessionName = config.AssumeRole.SessionName.ValueString()
-			}
-			if !config.AssumeRole.ExternalID.IsNull() && !config.AssumeRole.ExternalID.IsUnknown() {
-				clientCfg.ExternalID = config.AssumeRole.ExternalID.ValueString()
-			}
 		}
+
+		if config.AssumeRole.SessionName.IsUnknown() {
+			resp.Diagnostics.AddAttributeError(
+				arPath.AtName("session_name"),
+				"Unknown Assume Role Session Name",
+				"[ebhelper provider] cannot configure assume_role with an unknown session_name value.",
+			)
+		} else if !config.AssumeRole.SessionName.IsNull() {
+			clientCfg.SessionName = config.AssumeRole.SessionName.ValueString()
+		}
+
+		if config.AssumeRole.ExternalID.IsUnknown() {
+			resp.Diagnostics.AddAttributeError(
+				arPath.AtName("external_id"),
+				"Unknown Assume Role External ID",
+				"[ebhelper provider] cannot configure assume_role with an unknown external_id value.",
+			)
+		} else if !config.AssumeRole.ExternalID.IsNull() {
+			clientCfg.ExternalID = config.AssumeRole.ExternalID.ValueString()
+		}
+	}
+
+	if resp.Diagnostics.HasError() {
+		return
 	}
 
 	clients, err := awsclient.NewClients(ctx, clientCfg)

@@ -162,7 +162,7 @@ func TestAccTargetGroupAttributes_ephemeralALB(t *testing.T) {
 	var beforeEB acctest.Snapshot
 	if target.Existing {
 		var err error
-		beforeEB, err = acctest.CaptureEB(context.Background(), target.AppName, target.EnvName)
+		beforeEB, err = acctest.CaptureEB(context.Background(), clients, target.AppName, target.EnvName)
 		if err != nil {
 			t.Fatalf("failed to capture baseline EB %s/%s: %v", target.AppName, target.EnvName, err)
 		}
@@ -431,7 +431,7 @@ func testAccCheckTempALBTGDestroy(t *testing.T, clients *awsclient.Clients, targ
 		}
 
 		if beforeEB != nil {
-			afterEB, err := acctest.CaptureEB(ctx, target.AppName, target.EnvName)
+			afterEB, err := acctest.CaptureEB(ctx, clients, target.AppName, target.EnvName)
 			if err != nil {
 				return err
 			}

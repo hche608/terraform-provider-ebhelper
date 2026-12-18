@@ -163,3 +163,12 @@ func TestMapResultToState_WithEmptySlices(t *testing.T) {
 	assert.Equal(t, 0, len(state.AllASGNames.Elements()))
 	assert.Equal(t, 0, len(state.TargetGroupARNs.Elements()))
 }
+
+func TestImportState_MalformedIDs(t *testing.T) {
+	r := NewResource().(*Resource)
+	for _, id := range []string{"", "noslash", "a/b/c", "/env", "app/"} {
+		resp := &resource.ImportStateResponse{}
+		r.ImportState(context.Background(), resource.ImportStateRequest{ID: id}, resp)
+		assert.True(t, resp.Diagnostics.HasError(), "expected error for malformed import ID %q", id)
+	}
+}

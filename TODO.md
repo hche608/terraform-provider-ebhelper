@@ -1,6 +1,6 @@
 # TODO
 
-Comprehensive per-component status and verified remaining gaps for `terraform-provider-ebhelper` (after the Part A bug fixes on top of `main` `dd2763c`).
+Comprehensive per-component status and verified remaining gaps for `terraform-provider-ebhelper` (after pre-`v0.2.0` review fixes on top of `main` `825c9ca`).
 
 ## 1. Release & Registry Milestones
 
@@ -120,7 +120,8 @@ Comprehensive per-component status and verified remaining gaps for `terraform-pr
 - [ ] **`EBHELPER_ACC_EPHEMERAL=1` mode in `internal/acctest/acctest.go`**:
   - `ephemeralEBConfig` configures `IamInstanceProfile` and `LoadBalancerType = "application"`, but does not set `aws:ec2:vpc` (`VPCId`, `Subnets`, `ELBSubnets`) via `ResolveVPCAndSubnets` or an EB `ServiceRole`. Ephemeral EB environment creation can fail in AWS accounts without a default VPC or with stricter EB service-role/launch-template requirements.
 - [ ] **`cmd/debug/main.go` and manual test examples**:
-  - `cmd/debug/main.go` hardcodes `"ap-southeast-2"`, `"my-app"`, and `"my-app-env"` instead of reading CLI flags or environment variables.
+  - `cmd/debug/main.go` hardcodes `"ap-southeast-2"`, `"my-app"`, and `"my-app-env"` instead of reading CLI flags or environment variables, and exits 0 after logging errors instead of exiting non-zero.
+  - Ephemeral `TestAcc` runs (`before == nil`) skip `acctest.StateCheckMatch` assertions in `internal/acctest/snapshot.go`.
   - `examples/local-test/main.tf` and `examples/shared-alb-test/main.tf` hardcode `region = "ap-southeast-2"` (provider constraints are aligned at `ebhelper` `0.2.0` and `hashicorp/aws` `~> 6.0`).
 - [ ] **CI & static analysis coverage** (`.github/workflows/test.yml`, `GNUmakefile`):
   - `TF_ACC=1` acceptance tests (`*_acc_test.go`) are not executed in GitHub Actions (require live AWS credentials).

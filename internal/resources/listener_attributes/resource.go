@@ -20,6 +20,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/hche608/terraform-provider-ebhelper/internal/awsclient"
 )
 
@@ -102,13 +103,15 @@ func (r *Resource) Schema(_ context.Context, _ resource.SchemaRequest, resp *res
 }
 
 func (r *Resource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
-	var config ListenerAttributesModel
-	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+	var alpnPolicy types.String
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("alpn_policy"), &alpnPolicy)...)
+	var maObj types.Object
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("mutual_authentication"), &maObj)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	if config.AlpnPolicy.IsNull() && config.MutualAuthentication == nil {
+	if alpnPolicy.IsNull() && maObj.IsNull() {
 		resp.Diagnostics.AddError(
 			"Missing listener attribute",
 			"[ebhelper_listener_attributes] at least one of alpn_policy or mutual_authentication must be specified.",
@@ -116,8 +119,13 @@ func (r *Resource) ValidateConfig(ctx context.Context, req resource.ValidateConf
 		return
 	}
 
-	ma := config.MutualAuthentication
-	if ma == nil || ma.Mode.IsNull() || ma.Mode.IsUnknown() {
+	if maObj.IsNull() || maObj.IsUnknown() {
+		return
+	}
+
+	var ma MutualAuthenticationModel
+	resp.Diagnostics.Append(maObj.As(ctx, &ma, basetypes.ObjectAsOptions{})...)
+	if resp.Diagnostics.HasError() || ma.Mode.IsNull() || ma.Mode.IsUnknown() {
 		return
 	}
 
@@ -337,9 +345,13 @@ func buildModifyInput(plan, prior *ListenerAttributesModel) (*elasticloadbalanci
 		}
 		if !plan.MutualAuthentication.AdvertiseTrustStoreCaNames.IsNull() && !plan.MutualAuthentication.AdvertiseTrustStoreCaNames.IsUnknown() {
 			ma.AdvertiseTrustStoreCaNames = elbv2types.AdvertiseTrustStoreCaNamesEnum(plan.MutualAuthentication.AdvertiseTrustStoreCaNames.ValueString())
+		} else if prior != nil && prior.MutualAuthentication != nil && !prior.MutualAuthentication.AdvertiseTrustStoreCaNames.IsNull() && plan.MutualAuthentication.Mode.ValueString() == "verify" {
+			ma.AdvertiseTrustStoreCaNames = elbv2types.AdvertiseTrustStoreCaNamesEnumOff
 		}
 		if !plan.MutualAuthentication.IgnoreClientCertificateExpiry.IsNull() && !plan.MutualAuthentication.IgnoreClientCertificateExpiry.IsUnknown() {
 			ma.IgnoreClientCertificateExpiry = aws.Bool(plan.MutualAuthentication.IgnoreClientCertificateExpiry.ValueBool())
+		} else if prior != nil && prior.MutualAuthentication != nil && !prior.MutualAuthentication.IgnoreClientCertificateExpiry.IsNull() && plan.MutualAuthentication.Mode.ValueString() == "verify" {
+			ma.IgnoreClientCertificateExpiry = aws.Bool(false)
 		}
 		input.MutualAuthentication = ma
 		hasChanges = true

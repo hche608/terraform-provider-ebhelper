@@ -150,14 +150,12 @@ func TestASGMetricsCollection_AllMetricsAndMissingASG(t *testing.T) {
 		}).
 		Return(&autoscaling.DisableMetricsCollectionOutput{}, nil)
 
-	// Post-create refresh returns enabled metrics; final refresh returns ASG missing to test state removal.
+	// Post-create refresh returns all enabled metrics; final refresh returns ASG missing to test state removal.
 	mockASG.On("DescribeAutoScalingGroups", mock.Anything, mock.Anything, mock.Anything).
 		Return(&autoscaling.DescribeAutoScalingGroupsOutput{
 			AutoScalingGroups: []asgtypes.AutoScalingGroup{{
 				AutoScalingGroupName: aws.String("test-asg"),
-				EnabledMetrics: []asgtypes.EnabledMetric{
-					{Metric: aws.String("GroupMinSize"), Granularity: aws.String("1Minute")},
-				},
+				EnabledMetrics:       allEnabledMetrics("1Minute"),
 			}},
 		}, nil).Once()
 
@@ -220,9 +218,7 @@ func TestASGMetricsCollection_AllMetricsExternallyDisabledAndDeleteMissingASG(t 
 			Return(&autoscaling.DescribeAutoScalingGroupsOutput{
 				AutoScalingGroups: []asgtypes.AutoScalingGroup{{
 					AutoScalingGroupName: aws.String("test-asg"),
-					EnabledMetrics: []asgtypes.EnabledMetric{
-						{Metric: aws.String("GroupMinSize"), Granularity: aws.String("1Minute")},
-					},
+					EnabledMetrics:       allEnabledMetrics("1Minute"),
 				}},
 			}, nil).Once()
 		mockASG.On("DescribeAutoScalingGroups", mock.Anything, mock.Anything, mock.Anything).
@@ -275,5 +271,182 @@ func TestASGMetricsCollection_AllMetricsExternallyDisabledAndDeleteMissingASG(t 
 		delResp := &resource.DeleteResponse{}
 		r.Delete(ctx, resource.DeleteRequest{State: state}, delResp)
 		assert.False(t, delResp.Diagnostics.HasError())
+	})
+}
+
+func allEnabledMetrics(granularity string) []asgtypes.EnabledMetric {
+	names := []string{
+		"GroupMinSize", "GroupMaxSize", "GroupDesiredCapacity",
+		"GroupInServiceInstances", "GroupPendingInstances", "GroupStandbyInstances",
+		"GroupTerminatingInstances", "GroupTotalInstances",
+		"GroupInServiceCapacity", "GroupPendingCapacity", "GroupStandbyCapacity",
+		"GroupTerminatingCapacity", "GroupTotalCapacity",
+		"WarmPoolDesiredCapacity", "WarmPoolWarmedCapacity", "WarmPoolPendingCapacity",
+		"WarmPoolTerminatingCapacity", "WarmPoolTotalCapacity",
+		"GroupAndWarmPoolDesiredCapacity", "GroupAndWarmPoolTotalCapacity",
+	}
+	out := make([]asgtypes.EnabledMetric, 0, len(names))
+	for _, n := range names {
+		out = append(out, asgtypes.EnabledMetric{Metric: aws.String(n), Granularity: aws.String(granularity)})
+	}
+	return out
+}
+
+func TestASGMetricsCollection_AllToExplicitAndExplicitToAll(t *testing.T) {
+	mockASG := new(mocks.MockASGClient)
+	var disableCalls [][]string
+	var enableCalls [][]string
+
+	descOut := &autoscaling.DescribeAutoScalingGroupsOutput{
+		AutoScalingGroups: []asgtypes.AutoScalingGroup{{
+			AutoScalingGroupName: aws.String("test-asg"),
+			EnabledMetrics:       allEnabledMetrics("1Minute"),
+		}},
+	}
+
+	mockASG.On("EnableMetricsCollection", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			in := args.Get(1).(*autoscaling.EnableMetricsCollectionInput)
+			enableCalls = append(enableCalls, in.Metrics)
+			if len(in.Metrics) == 0 {
+				descOut.AutoScalingGroups[0].EnabledMetrics = allEnabledMetrics("1Minute")
+			} else {
+				enabled := make([]asgtypes.EnabledMetric, 0, len(in.Metrics))
+				for _, m := range in.Metrics {
+					enabled = append(enabled, asgtypes.EnabledMetric{Metric: aws.String(m), Granularity: aws.String("1Minute")})
+				}
+				descOut.AutoScalingGroups[0].EnabledMetrics = enabled
+			}
+		}).
+		Return(&autoscaling.EnableMetricsCollectionOutput{}, nil)
+
+	mockASG.On("DisableMetricsCollection", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			in := args.Get(1).(*autoscaling.DisableMetricsCollectionInput)
+			disableCalls = append(disableCalls, in.Metrics)
+		}).
+		Return(&autoscaling.DisableMetricsCollectionOutput{}, nil)
+
+	mockASG.On("DescribeAutoScalingGroups", mock.Anything, mock.Anything, mock.Anything).
+		Return(descOut, nil)
+
+	tfresource.UnitTest(t, tfresource.TestCase{
+		ProtoV6ProviderFactories: providerFactories(mockASG),
+		Steps: []tfresource.TestStep{
+			{
+				Config: `resource "ebhelper_asg_metrics_collection" "test" {
+  asg_name = "test-asg"
+}`,
+			},
+			{
+				// All -> explicit: must disable only the 18 non-selected metrics (never Metrics=nil).
+				Config: `resource "ebhelper_asg_metrics_collection" "test" {
+  asg_name = "test-asg"
+  metrics  = ["GroupMinSize", "GroupMaxSize"]
+}`,
+				Check: tfresource.ComposeTestCheckFunc(
+					tfresource.TestCheckResourceAttr("ebhelper_asg_metrics_collection.test", "metrics.#", "2"),
+				),
+			},
+			{
+				// Explicit -> all: must call EnableMetricsCollection with nil Metrics.
+				Config: `resource "ebhelper_asg_metrics_collection" "test" {
+  asg_name = "test-asg"
+}`,
+				Check: tfresource.TestCheckNoResourceAttr("ebhelper_asg_metrics_collection.test", "metrics"),
+			},
+		},
+	})
+
+	if assert.GreaterOrEqual(t, len(disableCalls), 1) {
+		assert.Len(t, disableCalls[0], 18)
+		assert.NotContains(t, disableCalls[0], "GroupMinSize")
+		assert.NotContains(t, disableCalls[0], "GroupMaxSize")
+	}
+	if assert.GreaterOrEqual(t, len(enableCalls), 3) {
+		assert.Nil(t, enableCalls[0])
+		assert.ElementsMatch(t, []string{"GroupMinSize", "GroupMaxSize"}, enableCalls[1])
+		assert.Nil(t, enableCalls[2])
+	}
+}
+
+func TestASGMetricsCollection_ReadPartialDriftAndEmptyMatched(t *testing.T) {
+	t.Run("all-metrics mode removes state on partial drift", func(t *testing.T) {
+		mockASG := new(mocks.MockASGClient)
+		mockASG.On("EnableMetricsCollection", mock.Anything, mock.Anything, mock.Anything).
+			Return(&autoscaling.EnableMetricsCollectionOutput{}, nil)
+		mockASG.On("DisableMetricsCollection", mock.Anything, mock.Anything, mock.Anything).
+			Return(&autoscaling.DisableMetricsCollectionOutput{}, nil)
+		mockASG.On("DescribeAutoScalingGroups", mock.Anything, mock.Anything, mock.Anything).
+			Return(&autoscaling.DescribeAutoScalingGroupsOutput{
+				AutoScalingGroups: []asgtypes.AutoScalingGroup{{
+					AutoScalingGroupName: aws.String("test-asg"),
+					EnabledMetrics:       allEnabledMetrics("1Minute"),
+				}},
+			}, nil).Once()
+		mockASG.On("DescribeAutoScalingGroups", mock.Anything, mock.Anything, mock.Anything).
+			Return(&autoscaling.DescribeAutoScalingGroupsOutput{
+				AutoScalingGroups: []asgtypes.AutoScalingGroup{{
+					AutoScalingGroupName: aws.String("test-asg"),
+					EnabledMetrics: []asgtypes.EnabledMetric{
+						{Metric: aws.String("GroupMinSize"), Granularity: aws.String("1Minute")},
+					},
+				}},
+			}, nil)
+
+		cfg := `resource "ebhelper_asg_metrics_collection" "test" {
+  asg_name = "test-asg"
+}`
+		tfresource.UnitTest(t, tfresource.TestCase{
+			ProtoV6ProviderFactories: providerFactories(mockASG),
+			Steps: []tfresource.TestStep{
+				{Config: cfg},
+				{
+					Config:             cfg,
+					PlanOnly:           true,
+					ExpectNonEmptyPlan: true,
+				},
+			},
+		})
+	})
+
+	t.Run("explicit mode removes state when all configured metrics disabled", func(t *testing.T) {
+		mockASG := new(mocks.MockASGClient)
+		mockASG.On("EnableMetricsCollection", mock.Anything, mock.Anything, mock.Anything).
+			Return(&autoscaling.EnableMetricsCollectionOutput{}, nil)
+		mockASG.On("DisableMetricsCollection", mock.Anything, mock.Anything, mock.Anything).
+			Return(&autoscaling.DisableMetricsCollectionOutput{}, nil)
+		mockASG.On("DescribeAutoScalingGroups", mock.Anything, mock.Anything, mock.Anything).
+			Return(&autoscaling.DescribeAutoScalingGroupsOutput{
+				AutoScalingGroups: []asgtypes.AutoScalingGroup{{
+					AutoScalingGroupName: aws.String("test-asg"),
+					EnabledMetrics: []asgtypes.EnabledMetric{
+						{Metric: aws.String("GroupMinSize"), Granularity: aws.String("1Minute")},
+					},
+				}},
+			}, nil).Once()
+		mockASG.On("DescribeAutoScalingGroups", mock.Anything, mock.Anything, mock.Anything).
+			Return(&autoscaling.DescribeAutoScalingGroupsOutput{
+				AutoScalingGroups: []asgtypes.AutoScalingGroup{{
+					AutoScalingGroupName: aws.String("test-asg"),
+					EnabledMetrics:       []asgtypes.EnabledMetric{},
+				}},
+			}, nil)
+
+		cfg := `resource "ebhelper_asg_metrics_collection" "test" {
+  asg_name = "test-asg"
+  metrics  = ["GroupMinSize"]
+}`
+		tfresource.UnitTest(t, tfresource.TestCase{
+			ProtoV6ProviderFactories: providerFactories(mockASG),
+			Steps: []tfresource.TestStep{
+				{Config: cfg},
+				{
+					Config:             cfg,
+					PlanOnly:           true,
+					ExpectNonEmptyPlan: true,
+				},
+			},
+		})
 	})
 }

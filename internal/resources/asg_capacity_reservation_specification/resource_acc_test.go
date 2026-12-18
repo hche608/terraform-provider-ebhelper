@@ -41,6 +41,15 @@ func TestAccASGCapacityReservationSpecification_basic(t *testing.T) {
 		if orig.CapacityReservationSpecification != nil {
 			restore = orig.CapacityReservationSpecification
 		}
+		// Register exact-match check before RestoreASGOnCleanup so LIFO runs it after restore.
+		t.Cleanup(func() {
+			afterRestore, err := capture(context.Background())
+			if err != nil {
+				t.Errorf("failed to capture post-restore snapshot for %q: %v", target.ASGName, err)
+				return
+			}
+			acctest.AssertMatch(t, before, afterRestore, nil)
+		})
 		acctest.RestoreASGOnCleanup(t, clients, target, &autoscaling.UpdateAutoScalingGroupInput{
 			AutoScalingGroupName:             aws.String(target.ASGName),
 			CapacityReservationSpecification: restore,

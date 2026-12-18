@@ -573,8 +573,8 @@ func TestDiscover_MultipleLoadBalancers_DeterministicOrder(t *testing.T) {
 	mockELB.On("DescribeTargetGroups", ctx, mock.AnythingOfType("*elasticloadbalancingv2.DescribeTargetGroupsInput"), mock.Anything).Return(
 		&elasticloadbalancingv2.DescribeTargetGroupsOutput{
 			TargetGroups: []elbtypes.TargetGroup{
-				{TargetGroupName: aws.String("tg-1"), LoadBalancerArns: []string{arnB}},
-				{TargetGroupName: aws.String("tg-2"), LoadBalancerArns: []string{arnA}},
+				{TargetGroupArn: aws.String("tg-1"), TargetGroupName: aws.String("tg-1"), LoadBalancerArns: []string{arnB}},
+				{TargetGroupArn: aws.String("tg-2"), TargetGroupName: aws.String("tg-2"), LoadBalancerArns: []string{arnA}},
 			},
 		}, nil)
 	// Return LBs in reverse order (B before A) to verify output still pairs DNS with sorted ARNs
@@ -984,4 +984,105 @@ func TestDiscover_SortingPaginationAndBatching(t *testing.T) {
 	assert.Equal(t, "arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:targetgroup/tg-00/abc", result.TargetGroupARNs[0])
 	assert.Equal(t, "arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:targetgroup/tg-20/abc", result.TargetGroupARNs[20])
 	assert.Equal(t, []int{20, 20, 1}, tgBatchSizes)
+}
+
+func TestDiscover_FiltersTerminatedEnvAndDeduplicatesTGARNs(t *testing.T) {
+	ctx := context.Background()
+	mockEB := &mocks.MockEBClient{}
+	mockASG := &mocks.MockASGClient{}
+	mockELB := &mocks.MockELBClient{}
+	clients := &awsclient.Clients{
+		ElasticBeanstalk: mockEB,
+		AutoScaling:      mockASG,
+		ELBv2:            mockELB,
+	}
+
+	var gotIncludeDeleted *bool
+	mockEB.On("DescribeEnvironments", ctx, mock.AnythingOfType("*elasticbeanstalk.DescribeEnvironmentsInput"), mock.Anything).
+		Run(func(args mock.Arguments) {
+			in := args.Get(1).(*elasticbeanstalk.DescribeEnvironmentsInput)
+			gotIncludeDeleted = in.IncludeDeleted
+		}).
+		Return(&elasticbeanstalk.DescribeEnvironmentsOutput{
+			Environments: []ebtypes.EnvironmentDescription{
+				{
+					EnvironmentId: aws.String("e-old"),
+					Status:        ebtypes.EnvironmentStatusTerminated,
+				},
+				{
+					EnvironmentId: aws.String("e-active"),
+					Status:        ebtypes.EnvironmentStatusReady,
+				},
+			},
+		}, nil)
+
+	mockEB.On("DescribeEnvironmentResources", ctx, mock.MatchedBy(func(in *elasticbeanstalk.DescribeEnvironmentResourcesInput) bool {
+		return aws.ToString(in.EnvironmentId) == "e-active"
+	}), mock.Anything).Return(&elasticbeanstalk.DescribeEnvironmentResourcesOutput{
+		EnvironmentResources: &ebtypes.EnvironmentResourceDescription{
+			AutoScalingGroups: []ebtypes.AutoScalingGroup{{Name: aws.String("asg-active")}},
+		},
+	}, nil)
+
+	mockASG.On("DescribeAutoScalingGroups", ctx, mock.AnythingOfType("*autoscaling.DescribeAutoScalingGroupsInput"), mock.Anything).Return(
+		&autoscaling.DescribeAutoScalingGroupsOutput{
+			AutoScalingGroups: []asgtypes.AutoScalingGroup{{
+				AutoScalingGroupName: aws.String("asg-active"),
+				TargetGroupARNs:      []string{"tg-dup", "tg-other", "tg-dup"},
+			}},
+		}, nil)
+
+	var describedTGARNs []string
+	mockELB.On("DescribeTargetGroups", ctx, mock.AnythingOfType("*elasticloadbalancingv2.DescribeTargetGroupsInput"), mock.Anything).
+		Run(func(args mock.Arguments) {
+			in := args.Get(1).(*elasticloadbalancingv2.DescribeTargetGroupsInput)
+			describedTGARNs = append(describedTGARNs, in.TargetGroupArns...)
+		}).
+		Return(&elasticloadbalancingv2.DescribeTargetGroupsOutput{
+			TargetGroups: []elbtypes.TargetGroup{
+				{TargetGroupArn: aws.String("tg-dup"), TargetGroupName: aws.String("name-dup")},
+				{TargetGroupArn: aws.String("tg-other"), TargetGroupName: aws.String("name-other")},
+			},
+		}, nil)
+
+	result, err := Discover(ctx, clients, "my-app", "my-env", 10*time.Millisecond, 500*time.Millisecond)
+	require.NoError(t, err)
+	require.NotNil(t, gotIncludeDeleted)
+	assert.False(t, *gotIncludeDeleted)
+	assert.Equal(t, "e-active", result.EnvironmentID)
+	assert.Equal(t, []string{"tg-dup", "tg-other"}, describedTGARNs)
+	assert.Equal(t, []string{"tg-dup", "tg-other"}, result.TargetGroupARNs)
+	assert.Equal(t, []string{"name-dup", "name-other"}, result.TargetGroupNames)
+}
+
+func TestDiscover_EmptyASGNameRetriesAsNotFound(t *testing.T) {
+	ctx := context.Background()
+	mockEB := &mocks.MockEBClient{}
+	mockASG := &mocks.MockASGClient{}
+	mockELB := &mocks.MockELBClient{}
+	clients := &awsclient.Clients{
+		ElasticBeanstalk: mockEB,
+		AutoScaling:      mockASG,
+		ELBv2:            mockELB,
+	}
+
+	mockEB.On("DescribeEnvironments", ctx, mock.AnythingOfType("*elasticbeanstalk.DescribeEnvironmentsInput"), mock.Anything).Return(
+		&elasticbeanstalk.DescribeEnvironmentsOutput{
+			Environments: []ebtypes.EnvironmentDescription{{
+				EnvironmentId: aws.String("e-123"),
+				Status:        ebtypes.EnvironmentStatusReady,
+			}},
+		}, nil)
+
+	mockEB.On("DescribeEnvironmentResources", ctx, mock.AnythingOfType("*elasticbeanstalk.DescribeEnvironmentResourcesInput"), mock.Anything).Return(
+		&elasticbeanstalk.DescribeEnvironmentResourcesOutput{
+			EnvironmentResources: &ebtypes.EnvironmentResourceDescription{
+				AutoScalingGroups: []ebtypes.AutoScalingGroup{{Name: aws.String("")}},
+			},
+		}, nil)
+
+	_, err := Discover(ctx, clients, "my-app", "my-env", 10*time.Millisecond, 30*time.Millisecond)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, errNotFound)
+	mockASG.AssertNotCalled(t, "DescribeAutoScalingGroups", mock.Anything, mock.Anything, mock.Anything)
 }
